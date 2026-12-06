@@ -40,7 +40,28 @@ const ValidationFormat = (function(){
     });
   }
 
-  return { NAMES, ORDER, pts, pct, esc, verdictClass, paramsText, modelRows };
+  /* Parameters shown in percent (vols, jump sizes) vs plain numbers. */
+  const PERCENT = new Set(['vol', 'vol0', 'jump_mean', 'jump_vol']);
+  function paramValue(key, v){
+    if(v==null || !isFinite(v)) return '—';
+    return PERCENT.has(key) ? pct(v) : Number(v).toFixed(2);
+  }
+  const STATUS_CLASS = { stable:'ok', loose:'warn', 'at limit':'warn', unidentified:'bad' };
+
+  /* The server's JSON keys arrive sorted alphabetically; show parameters in their natural order. */
+  const PARAM_ORDER = { blackScholes:['vol'], heston:['vol0', 'xi', 'rho'], jumps:['vol', 'lam', 'jump_mean', 'jump_vol'] };
+
+  /* Bootstrap result -> one row per fitted parameter. */
+  function stabilityRows(result){
+    return ORDER.filter(id=> result.models[id]).flatMap(id=>
+      PARAM_ORDER[id].filter(key=> result.models[id].params[key]).map((key)=>[key, result.models[id].params[key]]).map(([key, p])=>({
+        model:id, modelName:NAMES[id], key, label:p.label, status:p.status, cls:STATUS_CLASS[p.status] || 'warn',
+        estimate:paramValue(key, p.estimate), range:`${paramValue(key, p.low)} – ${paramValue(key, p.high)}`,
+        share:p.rangeShare, atBound:p.atBound,
+      })));
+  }
+
+  return { NAMES, ORDER, pts, pct, esc, verdictClass, paramsText, modelRows, paramValue, stabilityRows, STATUS_CLASS };
 })();
 
 if(typeof document !== 'undefined' && document.getElementById('validation')) (function(){
@@ -154,4 +175,51 @@ if(typeof document !== 'undefined' && document.getElementById('validation')) (fu
 
   $('valRun').addEventListener('click', run);
   window.Validation = { run, register, last:()=> lastData, F };
+})();
+
+/* ---------- Parameter stability: bootstrap the calibration ---------- */
+if(typeof window !== 'undefined' && window.Validation) (function(){
+  const F = ValidationFormat;
+  const cache = new WeakMap();   // report -> stability promise, so re-renders don't refetch
+
+  function fetchStability(data){
+    if(!cache.has(data)){
+      const qs = new URLSearchParams({ expiry:data.expiry, rate:data.rate*100, div:data.div*100, samples:20 });
+      cache.set(data, apiGet(`/api/validation/${encodeURIComponent(data.symbol)}/stability?${qs}`));
+    }
+    return cache.get(data);
+  }
+
+  function html(result){
+    const rows = F.stabilityRows(result);
+    const blocks = F.ORDER.filter(id=> result.models[id]).map(id=>{
+      const m = result.models[id];
+      return `<div class="val-stab-model"><div class="val-stab-name">${F.esc(F.NAMES[id])}
+          <span class="val-verdict ${F.STATUS_CLASS[m.status]}">${F.esc(m.status)}</span></div>
+        ${rows.filter(r=>r.model===id).map(r=>`
+          <div class="val-stab-row" title="90% of refits fell in ${F.esc(r.range)}: ${(r.share*100).toFixed(0)}% of the allowed range">
+            <span class="lbl">${F.esc(r.label)}</span>
+            <span class="est">${F.esc(r.estimate)}</span>
+            <span class="bar"><span class="${r.cls}" style="width:${Math.max(2, Math.min(100, r.share*100)).toFixed(1)}%"></span></span>
+            <span class="rng">${F.esc(r.range)}${r.atBound ? ' · on limit' : ''}</span>
+          </div>`).join('')}
+      </div>`;
+    }).join('');
+    const shaky = rows.filter(r=> r.status === 'unidentified' || r.atBound).map(r=> `${r.modelName}: ${r.label.toLowerCase()}${r.atBound ? " (stuck on its limit)" : ""}`);
+    return `<h4>Parameter stability · ${result.samples} bootstrap refits · ${Math.round(result.elapsedMs)} ms</h4>
+      <div class="val-stab">${blocks}</div>
+      <p>Each model was recalibrated on ${result.samples} resampled versions of today's quotes. Bars show how much of its
+        allowed range each parameter wandered over (90% of refits). A parameter the market pins down stays put;
+        ${shaky.length ? `<strong>${F.esc(shaky.join(', '))}</strong> ${shaky.length>1?'are':'is'} not pinned down by this expiry, so treat ${shaky.length>1?'those values':'that value'} as a guess, not a measurement.`
+          : 'here every parameter is pinned down well.'}</p>`;
+  }
+
+  window.Validation.register({
+    id:'stability', title:'Parameter stability',
+    render(data, box){
+      box.innerHTML = '<h4>Parameter stability</h4><p>Recalibrating on 20 resampled versions of the chain…</p>';
+      fetchStability(data).then((result)=>{ if(box.isConnected) box.innerHTML = html(result); })
+        .catch((err)=>{ if(box.isConnected) box.innerHTML = `<h4>Parameter stability</h4><p>Could not run: ${F.esc(err.message)}</p>`; });
+    },
+  });
 })();

@@ -55,3 +55,17 @@ test('formatters handle missing values', () => {
   assert.equal(V.pct(NaN), '—');
   assert.equal(V.esc('<b>"x"&'), '&lt;b&gt;&quot;x&quot;&amp;');
 });
+
+test('bootstrap results become one row per parameter', () => {
+  const rows = V.stabilityRows({ models: {
+    heston: { status:'stable', params: { xi:{ label:'Vol of vol ξ', estimate:0.6, low:0.59, high:0.62, rangeShare:0.008, atBound:false, status:'stable' },
+                                         vol0:{ label:'Volatility', estimate:0.15, low:0.149, high:0.151, rangeShare:0.001, atBound:false, status:'stable' } } },
+    jumps: { status:'unidentified', params: { lam:{ label:'Jumps per year', estimate:1.4, low:0.1, high:12, rangeShare:0.99, atBound:false, status:'unidentified' } } },
+  } });
+  assert.equal(rows.length, 3);
+  assert.deepEqual(Array.from(rows, r => r.key), ['vol0', 'xi', 'lam']);   // natural order, not alphabetical
+  assert.equal(rows[0].estimate, '15.0%');
+  assert.equal(rows[1].range, '0.59 – 0.62');
+  assert.equal(rows[2].cls, 'bad');
+  assert.equal(rows[2].modelName, 'Merton jumps');
+});
