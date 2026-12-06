@@ -93,3 +93,19 @@ test('bias-variance reading combines both checks', () => {
   assert.equal(V.fitReading('mild overfit', 'random').cls, 'warn');
   assert.match(V.fitReading('mild overfit', 'systematic').text, /shape and overfits/);
 });
+
+test('fitted parameters become replay query values in vector order', () => {
+  const q = V.replayQuery({ blackScholes:{ vol:0.142 }, heston:{ vol0:0.151, xi:0.7, rho:-0.68, kappa:2 },
+    jumps:{ vol:0.11, lam:3, jump_mean:-0.06, jump_vol:0.08 } });
+  assert.equal(q.prevBlackScholes, '0.142');
+  assert.equal(q.prevHeston, '0.151,0.7,-0.68');
+  assert.equal(q.prevJumps, '0.11,3,-0.06,0.08');
+  assert.equal(V.replayQuery({ heston:{ vol0:NaN, xi:1, rho:0 } }).prevHeston, undefined);
+});
+
+test('time since the last check reads naturally', () => {
+  const now = Date.parse('2026-12-06T12:00:00Z');
+  assert.equal(V.ago(Date.parse('2026-12-06T11:35:00Z'), now), '25 min ago');
+  assert.equal(V.ago(Date.parse('2026-12-06T02:00:00Z'), now), '10 h ago');
+  assert.equal(V.ago(Date.parse('2026-12-01T12:00:00Z'), now), '5 days ago');
+});

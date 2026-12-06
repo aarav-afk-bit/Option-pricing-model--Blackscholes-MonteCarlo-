@@ -14,7 +14,9 @@ distribution implied by the cross-validated smile, plus a runs test on each
 model's misses (systematic misses = underfitting) and each model's error
 against the bid-ask noise floor. With strike (and type=call|put) it also prices
 that contract under every calibrated model, with smile-consistent Greeks.
-`reliability` sums the checks up as a 0-100 score with the reasons.
+`reliability` sums the checks up as a 0-100 score with the reasons. With
+prevBlackScholes=vol, prevHeston=vol,xi,rho, prevJumps=vol,lam,mean,spread (and
+prevAt) it replays an earlier calibration on today's quotes.
 With nextExpiry, the parameters are also
 tested on that (later) expiry's quotes. /stability recalibrates on bootstrap
 resamples of the quotes and reports how far each parameter moves, and runs a
@@ -39,6 +41,7 @@ from validation.market import ChainUnavailable, days_to, load_market, load_rows,
 from validation.noise import noise_floor
 from validation.parity import implied_forward
 from validation.recovery import parameter_recovery
+from validation.replay import QUERY_KEYS, parse_vector, replay
 from validation.report import headline
 from validation.residuals import residual_diagnostics
 from validation.score import reliability
@@ -118,6 +121,15 @@ def contract_check(m, xs):
     return contract_view(m, xs, *contract) if contract else None
 
 
+def replay_check(m, xs):
+    """Earlier parameters sent back by the dashboard (prevHeston=vol,xi,rho ...), replayed on today's quotes."""
+    previous = {name: parse_vector(request.args.get(key), name) for name, key in QUERY_KEYS.items()}
+    result = replay(m, xs, {name: v for name, v in previous.items() if v is not None})
+    if result:
+        result["previousAt"] = request.args.get("prevAt", "")[:40]
+    return result
+
+
 def int_arg(name, default, low, high):
     try:
         return int(_num(name, default, low=low, high=high))
@@ -147,6 +159,7 @@ def validation_report(symbol):
         "residuals": residual_diagnostics(m, xs),
         "noise": noise_floor(m, xs, cv),
         "contract": contract_check(m, xs),
+        "replay": replay_check(m, xs),
         "arbitrage": static_arbitrage(rows, m.S, m.T, m.r, m.q),
         "parity": implied_forward(rows, m.S, m.T, m.r, m.q),
         "elapsedMs": round((time.perf_counter() - started) * 1000, 1),
