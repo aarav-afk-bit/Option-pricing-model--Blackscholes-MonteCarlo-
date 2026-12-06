@@ -19,6 +19,7 @@ Errors are root-mean-square implied-volatility points, as in the calibration.
 import numpy as np
 
 from montecarlo.calibrate import MODEL_NAMES, N_PARAMS, fit_all, rms_vol_pts
+from validation.criteria import parsimonious_choice
 
 DEFAULT_FOLDS = 5
 
@@ -84,4 +85,6 @@ def cross_validate(m, k=DEFAULT_FOLDS, full=None):
         "models": models,
         "bestInSample": min(models, key=lambda x: models[x]["inSampleVolPts"]),
         "bestOutOfSample": min(models, key=lambda x: models[x]["outOfSampleVolPts"]),
+        # Fewest parameters among models that tie on unseen quotes.
+        "preferred": parsimonious_choice(models, N_PARAMS),
     }
