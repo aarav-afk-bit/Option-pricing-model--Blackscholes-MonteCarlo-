@@ -87,3 +87,12 @@ def test_nse_failure(client, monkeypatch):
 def test_registered_on_the_main_app():
     from app import app
     assert any(rule.rule == "/api/validation/<symbol>" for rule in app.url_map.iter_rules())
+
+
+def test_stability_report(client, monkeypatch):
+    serve(monkeypatch, {EXPIRY: chain_rows()})
+    body = client.get(f"/api/validation/NIFTY/stability?expiry={EXPIRY}&samples=8").get_json()
+    assert body["samples"] == 8 and body["quotes"] > 5
+    h = body["models"]["heston"]
+    assert h["status"] == "stable" and set(h["params"]) == {"vol0", "xi", "rho"}
+    assert client.get(f"/api/validation/NIFTY/stability?expiry={EXPIRY}&samples=500").status_code == 400
