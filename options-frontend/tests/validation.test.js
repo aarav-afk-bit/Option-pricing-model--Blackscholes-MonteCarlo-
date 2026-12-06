@@ -69,3 +69,10 @@ test('bootstrap results become one row per parameter', () => {
   assert.equal(rows[2].cls, 'bad');
   assert.equal(rows[2].modelName, 'Merton jumps');
 });
+
+test('next expiry is the earliest date after the current one', () => {
+  const list = ['27-Jan-2027', '30-Dec-2026', '', '24-Feb-2027', '06-Jan-2027'];
+  assert.equal(V.nextExpiry(list, '30-Dec-2026'), '06-Jan-2027');
+  assert.equal(V.nextExpiry(list, '06-Jan-2027'), '27-Jan-2027');
+  assert.equal(V.nextExpiry(list, '24-Feb-2027'), null);
+});
