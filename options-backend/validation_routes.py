@@ -8,7 +8,8 @@ Calibrates Black-Scholes, Heston and Merton to that expiry's live chain, then
 reports for each model the in-sample error, the k-fold out-of-sample error,
 information criteria (AIC/AICc/BIC) and a verdict, plus a headline saying
 which model the evidence supports, and the smile polynomial degree chosen by
-leave-one-out cross-validation. With nextExpiry, the parameters are also
+leave-one-out cross-validation, and static no-arbitrage checks on the quotes.
+With nextExpiry, the parameters are also
 tested on that (later) expiry's quotes. /stability recalibrates on bootstrap
 resamples of the quotes and reports how far each parameter moves (slower, so
 it is a separate call). Rate and div are percentages.
@@ -20,6 +21,7 @@ from flask import Blueprint, jsonify, request
 
 from mc_routes import BadInput, _num
 from montecarlo.calibrate import MODEL_NAMES, N_PARAMS, fit_all, params_dict, prepare, select_quotes
+from validation.arbitrage import static_arbitrage
 from validation.bootstrap import DEFAULT_SAMPLES, stability
 from validation.criteria import information_criteria
 from validation.crossval import DEFAULT_FOLDS, cross_validate
@@ -93,7 +95,7 @@ def int_arg(name, default, low, high):
 def validation_report(symbol):
     started = time.perf_counter()
     folds = int_arg("folds", DEFAULT_FOLDS, 2, 20)
-    meta, m, _rows = request_market(symbol.upper())
+    meta, m, rows = request_market(symbol.upper())
     xs = fit_all(m)
     cv = cross_validate(m, folds, full=xs)
     criteria = information_criteria({name: m.iv_error(m.prices(name, xs[name])) for name in MODEL_NAMES}, N_PARAMS)
@@ -106,6 +108,7 @@ def validation_report(symbol):
         "headline": headline(cv, criteria),
         "crossExpiry": next_expiry_check(meta, xs),
         "smileDegree": smile_degree_cv(m),
+        "arbitrage": static_arbitrage(rows, m.S, m.T, m.r, m.q),
         "elapsedMs": round((time.perf_counter() - started) * 1000, 1),
     })
 
