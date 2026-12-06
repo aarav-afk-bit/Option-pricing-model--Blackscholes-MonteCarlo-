@@ -174,6 +174,11 @@ if(typeof document !== 'undefined' && document.getElementById('validation')) (fu
     const qs = new URLSearchParams({ expiry, rate:$('pRate').value || 6.5, div:$('pDiv').value || 0, folds:$('valFolds').value });
     const next = F.nextExpiry(Array.from($('expirySelect').options, o=> o.value), expiry);
     if(next) qs.set('nextExpiry', next);
+    const strike = parseFloat($('pStrike').value);
+    if(strike > 0){
+      qs.set('strike', strike);
+      qs.set('type', $('btnPut').classList.contains('active') ? 'put' : 'call');
+    }
     $('valRun').disabled = true;
     $('valRun').classList.add('loading');
     status.className = 'mc-status';
@@ -225,6 +230,36 @@ if(typeof window !== 'undefined' && window.Validation) window.Validation.registe
         misses at random — signs flip often. One that cannot (a flat Black-Scholes line through a smile) misses in long runs:
         too cheap in the wings, too dear in the middle. A p-value under 0.05 means the misses are a pattern, not noise. The right
         model has random misses <em>and</em> holds up on unseen strikes.</p>`;
+  },
+});
+
+/* ---------- The selected contract under each calibrated model ---------- */
+if(typeof window !== 'undefined' && window.Validation) window.Validation.register({
+  id:'contract', title:'This contract',
+  render(data, box){
+    const F = ValidationFormat, c = data.contract;
+    if(!c){ box.innerHTML = ''; return; }
+    const inr = (v)=> v==null ? '—' : '₹' + Number(v).toLocaleString('en-IN', { minimumFractionDigits:2, maximumFractionDigits:2 });
+    const d = (v)=> v==null ? '—' : v.toFixed(3);
+    const pref = data.crossValidation.preferred;
+    const rows = F.ORDER.filter(id=> c.models[id]).map(id=>{
+      const g = c.models[id];
+      return `<tr class="${pref===id ? 'preferred' : ''}"><td>${F.esc(F.NAMES[id])}${pref===id ? ' <span class="val-star">★</span>' : ''}</td>
+        <td><strong>${inr(g.price)}</strong></td><td>${F.pct(g.iv, 2)}</td><td>${d(g.delta)}</td>
+        <td>${g.minVarianceDelta==null ? '—' : d(g.minVarianceDelta)}</td><td>${g.gamma.toExponential(2)}</td><td>${inr(g.vegaPerPoint)}</td></tr>`;
+    }).join('');
+    const sticky = c.marketVolBlackScholes;
+    const stickyRow = sticky ? `<tr class="val-ref"><td>Black-Scholes at this strike's market vol</td><td>${inr(sticky.price)}</td>
+      <td>${F.pct(sticky.iv, 2)}</td><td>${d(sticky.delta)}</td><td>—</td><td>—</td><td>—</td></tr>` : '';
+    const h = c.models.heston;
+    box.innerHTML = `<h4>This contract · ${c.strike.toLocaleString('en-IN')} ${c.type.toUpperCase()} under each calibrated model</h4>
+      <table class="val-table val-small"><tr><th>Model</th><th>Price</th><th>Implied vol</th><th title="Calibrated parameters held fixed">Delta</th>
+        <th title="Delta that hedges best on average, allowing for volatility moving with the price">Hedge delta</th><th>Gamma</th><th title="Price change for +1 point of volatility">Vega / pt</th></tr>
+        ${rows}${stickyRow}</table>
+      <p>The calibrated models carry the smile with the price, so their delta differs from Black-Scholes at this strike's own
+        volatility${sticky ? ` (${d(h.delta)} vs ${d(sticky.delta)} for Heston)` : ''}. Heston also knows volatility tends to
+        ${h && h.minVarianceDelta < h.delta ? 'fall when the price rises' : 'move with the price'}; its <em>hedge delta</em>
+        (${d(h.minVarianceDelta)}) allows for that and is the better number for sizing a hedge. ★ = the model the overfitting check prefers.</p>`;
   },
 });
 

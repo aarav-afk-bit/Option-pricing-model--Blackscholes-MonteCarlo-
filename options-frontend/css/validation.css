@@ -36,6 +36,7 @@
 .val-list li{ padding:4px 0 4px 12px; border-left:2px solid var(--amber-dim); margin-bottom:4px; }
 .val-recovery{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; }
 .val-recovery .lbl{ font-family:var(--mono); font-size:10px; color:var(--text-faint); text-transform:uppercase; }
+.val-table tr.val-ref td{ color:var(--text-faint); font-style:italic; }
 .val-two{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
 .val-small{ max-width:860px; }
 .val-small td:nth-child(2){ white-space:nowrap; }
