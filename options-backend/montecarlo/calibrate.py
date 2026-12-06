@@ -82,14 +82,17 @@ def select_quotes(rows, spot, option_side=None):
         is_call = K >= spot
         leg = row.get("CE" if is_call else "PE") or {}
         bid, ask, ltp = leg.get("bidprice") or 0, leg.get("askPrice") or 0, leg.get("lastPrice") or 0
+        half_spread = 0.0
         if bid > 0 and ask >= bid:
             price = 0.5 * (bid + ask)
             if (ask - bid) / price > 0.4:
                 continue
+            half_spread = 0.5 * (ask - bid)
         else:
             price = ltp
         if price >= 0.5:
-            quotes.append({"strike": K, "type": "call" if is_call else "put", "market": float(price)})
+            quotes.append({"strike": K, "type": "call" if is_call else "put", "market": float(price),
+                           "halfSpread": float(half_spread)})
     return sorted(quotes, key=lambda x: x["strike"])
 
 
@@ -112,6 +115,11 @@ class Market:
     market: np.ndarray
     ivs: np.ndarray
     vega: np.ndarray
+    half_spread: np.ndarray = None   # half the bid-ask spread in rupees (0 = not quoted)
+
+    def __post_init__(self):
+        if self.half_spread is None:
+            object.__setattr__(self, "half_spread", np.zeros_like(self.K))
 
     def __len__(self):
         return len(self.K)
@@ -119,7 +127,7 @@ class Market:
     def subset(self, idx):
         """The same market restricted to some quotes (boolean mask or index array)."""
         return replace(self, K=self.K[idx], is_call=self.is_call[idx], market=self.market[idx],
-                       ivs=self.ivs[idx], vega=self.vega[idx])
+                       ivs=self.ivs[idx], vega=self.vega[idx], half_spread=self.half_spread[idx])
 
     def iv_error(self, model_prices):
         """Pricing error of each quote in implied-volatility units (price error / vega)."""
@@ -139,14 +147,15 @@ def prepare(quotes, S, T, r, q=0.0, min_quotes=5):
     K = np.array([x["strike"] for x in quotes], dtype=float)
     is_call = np.array([x["type"] == "call" for x in quotes], dtype=bool)
     market = np.array([x["market"] for x in quotes], dtype=float)
+    half_spread = np.array([x.get("halfSpread") or 0.0 for x in quotes], dtype=float)
     ivs = np.array([implied_volatility(m, S, k, T, r, q, "call" if c else "put") or np.nan
                     for m, k, c in zip(market, K, is_call, strict=True)])
     keep = np.isfinite(ivs)
-    K, is_call, market, ivs = K[keep], is_call[keep], market[keep], ivs[keep]
+    K, is_call, market, ivs, half_spread = K[keep], is_call[keep], market[keep], ivs[keep], half_spread[keep]
     if len(K) < min_quotes:
         raise ValueError(f"need at least {min_quotes} liquid out-of-the-money quotes to calibrate")
     vega = np.maximum(bs_vega(S, K, T, r, q, ivs), 1e-8)
-    return Market(float(S), float(T), float(r), float(q), K, is_call, market, ivs, vega)
+    return Market(float(S), float(T), float(r), float(q), K, is_call, market, ivs, vega, half_spread)
 
 
 # Heston: x = [vol, vol of vol, rho], with v0 = theta.
