@@ -69,7 +69,15 @@ const ValidationFormat = (function(){
     return later[0] || null;
   }
 
-  return { NAMES, ORDER, pts, pct, esc, verdictClass, paramsText, modelRows, paramValue, stabilityRows, STATUS_CLASS, nextExpiry };
+  /* "a 10% fall is priced 2.4× as likely as Black-Scholes assumes" */
+  function tailSentence(t){
+    const move = `${t.move < 0 ? 'fall' : 'rise'} of ${Math.abs(t.move*100).toFixed(0)}% or more`;
+    if(t.ratio == null) return `A ${move}: ${pct(t.market)} (market).`;
+    const how = t.ratio >= 1.15 ? `${t.ratio.toFixed(1)}× as likely as` : t.ratio <= 0.87 ? `${(1/t.ratio).toFixed(1)}× less likely than` : 'about as likely as';
+    return `A ${move} by expiry: ${pct(t.market)} — ${how} Black-Scholes assumes (${pct(t.blackScholes)}).`;
+  }
+
+  return { NAMES, ORDER, pts, pct, esc, verdictClass, paramsText, modelRows, paramValue, stabilityRows, STATUS_CLASS, nextExpiry, tailSentence };
 })();
 
 if(typeof document !== 'undefined' && document.getElementById('validation')) (function(){
@@ -212,6 +220,52 @@ if(typeof window !== 'undefined' && window.Validation) window.Validation.registe
         ${a.flaggedStrikes.slice(0, 12).map(k=>k.toLocaleString('en-IN')).join(', ')}${a.flaggedStrikes.length > 12 ? '…' : ''}.</p>`;
   },
 });
+
+/* ---------- The distribution the market is pricing (Breeden-Litzenberger) ---------- */
+if(typeof window !== 'undefined' && window.Validation) (function(){
+  const F = ValidationFormat;
+  let chart = null;
+  window.Validation.register({
+    id:'density', title:'Implied distribution',
+    render(data, box){
+      const d = data.density;
+      if(!d){ box.innerHTML = ''; return; }
+      box.innerHTML = `<h4>What the market expects · price distribution at expiry implied by the option prices</h4>
+        <div class="val-two">
+          <div><div class="val-chart-body"><canvas id="valDensity"></canvas></div></div>
+          <div><ul class="val-list">${d.tails.map(t=>`<li>${F.esc(F.tailSentence(t))}</li>`).join('')}</ul>
+            <p>Option prices across strikes encode a probability for every price at expiry (the second derivative of the call
+              price in strike). It is read off the degree-${d.degree} smile curve chosen by cross-validation, not the raw quotes —
+              differentiating noisy quotes twice would mostly show noise. The dashed curve is the bell curve Black-Scholes assumes
+              at the at-the-money volatility (${F.pct(d.atmVol)}). Risk-neutral probabilities include a premium for crash
+              protection, so they are not a forecast.</p>
+            ${d.negativeDensityStrikes.length ? `<p class="val-warnline">The curve implies negative probabilities near
+              ${d.negativeDensityStrikes.slice(0, 3).map(k=>Math.round(k).toLocaleString('en-IN')).join(', ')} — the smile is not
+              arbitrage-free there; read those regions with care.</p>` : ''}</div>
+        </div>`;
+      if(!window.Chart) return;
+      if(chart) chart.destroy();
+      const scale = Math.max(...d.grid.map(g=> g.lognormal), 1e-12);   // plot relative to the bell curve's peak
+      chart = new Chart(document.getElementById('valDensity').getContext('2d'), {
+        type:'line',
+        data:{ datasets:[
+          { label:'Market-implied', data:d.grid.map(g=>({ x:g.strike, y:g.density/scale })), borderColor:'#ffb020',
+            backgroundColor:'rgba(255,176,32,0.15)', fill:true, borderWidth:2, pointRadius:0, tension:0.2 },
+          { label:'Black-Scholes (log-normal)', data:d.grid.map(g=>({ x:g.strike, y:g.lognormal/scale })), borderColor:'#7fd4ff',
+            borderDash:[5,4], borderWidth:1.5, pointRadius:0, tension:0.2 },
+          { label:'_spot', data:[{ x:data.spot, y:0 }, { x:data.spot, y:1.05 }], borderColor:'rgba(155,156,143,0.5)', borderDash:[2,3], borderWidth:1, pointRadius:0 },
+        ] },
+        options:{ responsive:true, maintainAspectRatio:false, animation:false, interaction:{ mode:'nearest', intersect:false },
+          plugins:{ legend:{ labels:{ color:'#9b9c8f', font:{ family:'JetBrains Mono', size:10 }, boxWidth:12, filter:(i)=> !i.text.startsWith('_') } },
+            tooltip:{ filter:(i)=> !i.dataset.label.startsWith('_'), callbacks:{ title:(it)=> it.length ? `Price at expiry ${Math.round(it[0].parsed.x).toLocaleString('en-IN')}` : '',
+              label:(c)=> `${c.dataset.label}: ${c.parsed.y.toFixed(2)}` } } },
+          scales:{ x:{ type:'linear', ticks:{ color:'#5c5d54', font:{ family:'JetBrains Mono', size:9.5 }, maxRotation:0, callback:(v)=> Number(v).toLocaleString('en-IN') },
+                       grid:{ color:'#1d1e18' }, title:{ display:true, text:'Price at expiry (dotted line = spot)', color:'#7d7e72', font:{ family:'JetBrains Mono', size:9.5 } } },
+                   y:{ beginAtZero:true, ticks:{ display:false }, grid:{ color:'#1d1e18' }, title:{ display:true, text:'Probability density', color:'#7d7e72', font:{ family:'JetBrains Mono', size:9.5 } } } } },
+      });
+    },
+  });
+})();
 
 /* ---------- Put-call parity: the market's own forward and dividend yield ---------- */
 if(typeof window !== 'undefined' && window.Validation) (function(){

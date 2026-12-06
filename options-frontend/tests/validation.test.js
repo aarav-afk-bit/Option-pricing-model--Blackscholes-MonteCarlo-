@@ -76,3 +76,11 @@ test('next expiry is the earliest date after the current one', () => {
   assert.equal(V.nextExpiry(list, '06-Jan-2027'), '27-Jan-2027');
   assert.equal(V.nextExpiry(list, '24-Feb-2027'), null);
 });
+
+test('tail probabilities are compared with Black-Scholes in words', () => {
+  assert.equal(V.tailSentence({ move:-0.1, market:0.0207, blackScholes:0.0034, ratio:5.86 }),
+    'A fall of 10% or more by expiry: 2.1% — 5.9× as likely as Black-Scholes assumes (0.3%).');
+  assert.equal(V.tailSentence({ move:0.1, market:0.0048, blackScholes:0.013, ratio:0.37 }),
+    'A rise of 10% or more by expiry: 0.5% — 2.7× less likely than Black-Scholes assumes (1.3%).');
+  assert.match(V.tailSentence({ move:0.05, market:0.13, blackScholes:0.13, ratio:1.0 }), /about as likely as/);
+});

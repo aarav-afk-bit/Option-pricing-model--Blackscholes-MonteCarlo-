@@ -76,3 +76,13 @@ def smile_degree_cv(m, max_degree=MAX_DEGREE):
         "flexibleDegree": rows[-1]["degree"],
         "flexibleCurve": on_grid(rows[-1]),
     }
+
+
+
+def smile_function(m, degree):
+    """Implied vol (decimal) as a function of strike: a polynomial of `degree` fitted to Market `m`."""
+    coef = np.polyfit(standard_moneyness(m), m.ivs * 100, degree)
+
+    def iv(K):
+        return np.polyval(coef, standard_moneyness(m, K)) / 100
+    return iv
