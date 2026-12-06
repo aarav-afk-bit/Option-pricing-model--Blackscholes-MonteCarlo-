@@ -6,6 +6,8 @@
 .val-controls .run-btn{ padding:7px 14px; }
 .val-empty{ text-align:center; color:var(--text-faint); font-size:11.5px; padding:18px 14px; }
 .val-title{ padding:10px 13px 0; font-family:var(--mono); font-size:10px; color:var(--text-faint); text-transform:uppercase; letter-spacing:.04em; }
+.val-top{ display:flex; align-items:flex-start; gap:12px; margin:8px 13px 0; }
+.val-top .val-headline{ flex:1; margin:0; }
 .val-headline{ margin:8px 13px 0; padding:9px 12px; border-left:3px solid var(--amber); background:var(--panel2); font-size:12px; line-height:1.55; color:var(--text); }
 .val-main{ display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:14px; padding:12px 13px; }
 .val-table{ width:100%; border-collapse:collapse; font-size:11px; }
@@ -44,6 +46,16 @@
 .val-band-row .rng{ position:absolute; top:1px; height:8px; background:var(--amber); border-radius:4px; }
 .val-band-row .mkt{ position:absolute; top:-3px; width:2px; height:16px; background:var(--text); z-index:1; }
 .val-band-row .txt{ font-family:var(--mono); font-size:10px; color:var(--text-faint); }
+.val-score{ flex:0 0 auto; background:var(--panel2); border:1px solid; border-radius:6px; padding:6px 10px; max-width:420px; }
+.val-score.ok{ border-color:var(--green-dim); } .val-score.warn{ border-color:var(--amber-dim); } .val-score.bad{ border-color:var(--red-dim); }
+.val-score summary{ cursor:pointer; list-style:none; display:flex; align-items:baseline; gap:4px; font-family:var(--mono); }
+.val-score summary::-webkit-details-marker{ display:none; }
+.val-score .num{ font-size:20px; font-weight:700; }
+.val-score.ok .num{ color:var(--green); } .val-score.warn .num{ color:var(--amber); } .val-score.bad .num{ color:var(--red); }
+.val-score .of{ font-size:10px; color:var(--text-faint); }
+.val-score .grade{ margin-left:6px; font-size:10px; color:var(--text-dim); text-transform:uppercase; }
+.val-score ul{ list-style:none; margin:8px 0 4px; font-size:10.5px; line-height:1.5; color:var(--text-dim); }
+.val-score li{ padding:2px 0; } .val-score .pts{ font-family:var(--mono); color:var(--red); }
 .val-two{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
 .val-small{ max-width:860px; }
 .val-small td:nth-child(2){ white-space:nowrap; }

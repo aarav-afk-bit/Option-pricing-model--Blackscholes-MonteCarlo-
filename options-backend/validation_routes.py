@@ -14,6 +14,7 @@ distribution implied by the cross-validated smile, plus a runs test on each
 model's misses (systematic misses = underfitting) and each model's error
 against the bid-ask noise floor. With strike (and type=call|put) it also prices
 that contract under every calibrated model, with smile-consistent Greeks.
+`reliability` sums the checks up as a 0-100 score with the reasons.
 With nextExpiry, the parameters are also
 tested on that (later) expiry's quotes. /stability recalibrates on bootstrap
 resamples of the quotes and reports how far each parameter moves, and runs a
@@ -40,6 +41,7 @@ from validation.parity import implied_forward
 from validation.recovery import parameter_recovery
 from validation.report import headline
 from validation.residuals import residual_diagnostics
+from validation.score import reliability
 from validation.smile import smile_degree_cv
 from validation.term import cross_expiry
 
@@ -132,7 +134,7 @@ def validation_report(symbol):
     cv = cross_validate(m, folds, full=xs)
     criteria = information_criteria({name: m.iv_error(m.prices(name, xs[name])) for name in MODEL_NAMES}, N_PARAMS)
     smile = smile_degree_cv(m)
-    return jsonify({
+    report = {
         **meta,
         "quotes": m.quotes(),
         "params": {name: params_dict(name, xs[name]) for name in MODEL_NAMES},
@@ -148,7 +150,9 @@ def validation_report(symbol):
         "arbitrage": static_arbitrage(rows, m.S, m.T, m.r, m.q),
         "parity": implied_forward(rows, m.S, m.T, m.r, m.q),
         "elapsedMs": round((time.perf_counter() - started) * 1000, 1),
-    })
+    }
+    report["reliability"] = reliability(report)
+    return jsonify(report)
 
 
 @validation_api.get("/api/validation/<symbol>/stability")

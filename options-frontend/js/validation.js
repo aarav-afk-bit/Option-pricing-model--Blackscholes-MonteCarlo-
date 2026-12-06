@@ -111,6 +111,16 @@ if(typeof document !== 'undefined' && document.getElementById('validation')) (fu
       </tr>`).join('')}</table>`;
   }
 
+  function scoreBadge(r){
+    if(!r) return '';
+    const cls = { A:'ok', B:'ok', C:'warn', D:'bad' }[r.grade] || 'warn';
+    return `<details class="val-score ${cls}"><summary title="How far today's model results can be trusted — click for the reasons">
+        <span class="num">${r.score}</span><span class="of">/100</span><span class="grade">${F.esc(r.grade)} · ${F.esc(r.label)}</span></summary>
+      <ul>${r.factors.length ? r.factors.map(f=>`<li><span class="pts">${f.points}</span> <strong>${F.esc(f.name)}</strong>: ${F.esc(f.detail)}</li>`).join('')
+        : '<li>No problems found: enough clean quotes, no arbitrage, and a model that fits without overfitting.</li>'}</ul>
+      <div class="val-k">Grades the data and the fit, not the trade.</div></details>`;
+  }
+
   function renderHeldOut(data){
     if(!window.Chart) return;
     const cv = data.crossValidation;
@@ -144,7 +154,7 @@ if(typeof document !== 'undefined' && document.getElementById('validation')) (fu
     $('valBody').innerHTML = `
       <div class="val-title">${F.esc(data.symbol)} ${F.esc(data.expiry)} · ${cv.quotes} out-of-the-money quotes ·
         ${cv.folds}-fold cross-validation · ${Math.round(data.elapsedMs)} ms</div>
-      <div class="val-headline">${F.esc(data.headline)}</div>
+      <div class="val-top">${scoreBadge(data.reliability)}<div class="val-headline">${F.esc(data.headline)}</div></div>
       <div class="val-main">
         ${table(F.modelRows(data))}
         <div class="val-chart"><div class="val-chart-title">Misses on strikes the fit never saw</div>
