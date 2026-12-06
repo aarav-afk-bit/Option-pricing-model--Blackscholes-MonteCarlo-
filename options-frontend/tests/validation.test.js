@@ -84,3 +84,12 @@ test('tail probabilities are compared with Black-Scholes in words', () => {
     'A rise of 10% or more by expiry: 0.5% — 2.7× less likely than Black-Scholes assumes (1.3%).');
   assert.match(V.tailSentence({ move:0.05, market:0.13, blackScholes:0.13, ratio:1.0 }), /about as likely as/);
 });
+
+test('bias-variance reading combines both checks', () => {
+  assert.equal(V.fitReading('generalises', 'random').cls, 'ok');
+  assert.match(V.fitReading('generalises', 'systematic').text, /underfits/);
+  assert.match(V.fitReading('overfits', 'random').text, /overfits/);
+  assert.equal(V.fitReading('overfits', 'random').cls, 'bad');
+  assert.equal(V.fitReading('mild overfit', 'random').cls, 'warn');
+  assert.match(V.fitReading('mild overfit', 'systematic').text, /shape and overfits/);
+});
