@@ -40,6 +40,7 @@ def test_training_error_falls_but_unseen_error_rises_on_noise():
     assert train == sorted(train, reverse=True)          # more wiggle always fits closer...
     assert loo[-1] > loo[0]                              # ...but predicts left-out quotes worse
     assert result["chosenDegree"] == 0                   # a flat smile, correctly
+    assert result["flexibleDegree"] == rows[-1]["degree"] and len(result["flexibleCurve"]) == 60
 
 
 def test_a_real_skew_needs_a_curved_smile():
