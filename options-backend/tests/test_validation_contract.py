@@ -6,7 +6,7 @@ import pytest
 from montecarlo.calibrate import fit_all, prepare
 from montecarlo.heston import HestonParams, heston_prices
 from pricing import black_scholes, greeks
-from validation.contract import contract_view
+from validation.contract import contract_view, price_band
 
 S, T, R = 24512.35, 30 / 365, 0.065
 STRIKES = np.arange(22500, 26600, 250, dtype=float)
@@ -52,3 +52,14 @@ def test_skew_moves_delta_both_ways():
 def test_strike_off_the_chain_has_no_market_vol():
     m, xs = calibrated()
     assert contract_view(m, xs, 24600, True)["marketVolBlackScholes"] is None
+
+
+def test_price_band_from_bootstrap_parameters():
+    from validation.bootstrap import stability
+    m, xs = calibrated()
+    _, draws = stability(m, xs, samples=8)
+    band = price_band(m, draws, 24500, False)          # 24,500 is quoted as an out-of-the-money put
+    h = band["models"]["heston"]
+    assert h["low"] <= h["median"] <= h["high"] and h["widthPct"] < 0.05
+    assert band["market"] == pytest.approx(m.market[np.isclose(m.K, 24500)][0])
+    assert price_band(m, draws, 24500, True)["market"] is None

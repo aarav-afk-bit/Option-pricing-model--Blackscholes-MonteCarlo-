@@ -506,9 +506,34 @@ if(typeof window !== 'undefined' && window.Validation) (function(){
   function fetchStability(data){
     if(!cache.has(data)){
       const qs = new URLSearchParams({ expiry:data.expiry, rate:data.rate*100, div:data.div*100, samples:20 });
+      if(data.contract){ qs.set('strike', data.contract.strike); qs.set('type', data.contract.type); }
       cache.set(data, apiGet(`/api/validation/${encodeURIComponent(data.symbol)}/stability?${qs}`));
     }
     return cache.get(data);
+  }
+
+  /* Price range of the input strip's contract across the bootstrap parameter sets. */
+  function bandHtml(band){
+    if(!band) return '';
+    const ids = F.ORDER.filter(id=> band.models[id]);
+    if(!ids.length) return '';
+    const inr = (v)=> '₹' + Number(v).toLocaleString('en-IN', { minimumFractionDigits:2, maximumFractionDigits:2 });
+    const vals = ids.flatMap(id=> [band.models[id].low, band.models[id].high]).concat(band.market != null ? [band.market] : []);
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    const pad = (hi - lo) * 0.08 || hi * 0.01 || 1;
+    lo -= pad; hi += pad;
+    const at = (v)=> ((v - lo) / (hi - lo) * 100).toFixed(2);
+    return `<div class="val-band"><div class="val-chart-title">${band.strike.toLocaleString('en-IN')} ${band.type.toUpperCase()}: price range from parameter uncertainty (90% of refits)</div>
+      ${ids.map(id=>{
+        const b = band.models[id];
+        return `<div class="val-band-row"><span class="lbl">${F.esc(F.NAMES[id])}</span>
+          <span class="track">${band.market != null ? `<span class="mkt" style="left:${at(band.market)}%" title="Market ${inr(band.market)}"></span>` : ''}
+            <span class="rng" style="left:${at(b.low)}%; width:${Math.max(0.6, at(b.high) - at(b.low)).toFixed(2)}%"></span></span>
+          <span class="txt">${inr(b.low)} – ${inr(b.high)}${b.widthPct != null ? ` · ±${(b.widthPct*50).toFixed(1)}%` : ''}</span></div>`;
+      }).join('')}
+      <p>${band.market != null ? `White tick = market mid ${inr(band.market)}. ` : ''}Even where a parameter wanders, what matters for a
+        trade is whether this contract's <em>price</em> does: a narrow band means the fit's uncertainty is irrelevant here; a market
+        price outside every band means the models genuinely disagree with it.</p></div>`;
   }
 
   function html(result){
@@ -535,7 +560,7 @@ if(typeof window !== 'undefined' && window.Validation) (function(){
           ${F.esc(F.NAMES[id])}: ${r.recovered ? 'recovers its own parameters' : `cannot recover its own ${F.esc(lost.join(', '))}`}</span>`;
       }).join('')}</div>` : '';
     return `<h4>Parameter stability · ${result.samples} bootstrap refits · ${Math.round(result.elapsedMs)} ms</h4>
-      <div class="val-stab">${blocks}</div>${recovery}
+      <div class="val-stab">${blocks}</div>${recovery}${bandHtml(result.priceBand)}
       <p>Each model was recalibrated on ${result.samples} resampled versions of today's quotes. Bars show how much of its
         allowed range each parameter wandered over (90% of refits). A parameter the market pins down stays put;
         ${shaky.length ? `<strong>${F.esc(shaky.join(', '))}</strong> ${shaky.length>1?'are':'is'} not pinned down by this expiry, so treat ${shaky.length>1?'those values':'that value'} as a guess, not a measurement.`

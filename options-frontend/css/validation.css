@@ -37,6 +37,13 @@
 .val-recovery{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; }
 .val-recovery .lbl{ font-family:var(--mono); font-size:10px; color:var(--text-faint); text-transform:uppercase; }
 .val-table tr.val-ref td{ color:var(--text-faint); font-style:italic; }
+.val-band{ margin-top:14px; }
+.val-band-row{ display:grid; grid-template-columns:110px 1fr 200px; gap:10px; align-items:center; padding:4px 0; font-size:10.5px; }
+.val-band-row .lbl{ color:var(--text-dim); }
+.val-band-row .track{ position:relative; height:10px; background:var(--panel2); border-radius:5px; }
+.val-band-row .rng{ position:absolute; top:1px; height:8px; background:var(--amber); border-radius:4px; }
+.val-band-row .mkt{ position:absolute; top:-3px; width:2px; height:16px; background:var(--text); z-index:1; }
+.val-band-row .txt{ font-family:var(--mono); font-size:10px; color:var(--text-faint); }
 .val-two{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
 .val-small{ max-width:860px; }
 .val-small td:nth-child(2){ white-space:nowrap; }
