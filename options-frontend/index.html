@@ -330,6 +330,25 @@
       </div>
     </section>
 
+    <section class="card val-card" id="validation">
+      <link rel="stylesheet" href="css/validation.css">
+      <div class="card-head"><h3>Model Validation</h3><span class="tag">overfitting check</span></div>
+      <div class="val-controls">
+        <button class="run-btn" id="valRun">CHECK FOR OVERFITTING</button>
+        <label title="How many times each model is refitted, each time with a different set of strikes hidden">Folds
+          <select id="valFolds">
+            <option value="3">3</option>
+            <option value="5" selected>5</option>
+            <option value="10">10</option>
+          </select>
+        </label>
+        <span class="mc-status" id="valStatus">Fits each model on part of the chain and tests it on strikes it never saw.</span>
+      </div>
+      <div id="valBody"><div class="val-empty">Load a symbol and expiry, then press "Check for overfitting" to see whether the
+        fancier models really describe the market better — or just memorise today's quotes.</div></div>
+      <script src="js/validation.js" defer></script>
+    </section>
+
     <div class="charts-grid">
       <div class="chart-card"><div class="card-head"><h3>Payoff Diagram at Expiry</h3></div><div class="chart-body"><canvas id="chartPayoff"></canvas></div></div>
       <div class="chart-card"><div class="card-head"><h3>Option Price vs. Spot Price</h3></div><div class="chart-body"><canvas id="chartVsSpot"></canvas></div></div>
