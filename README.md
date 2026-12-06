@@ -58,3 +58,15 @@ Compares the live premium to the Black-Scholes fair value and gives a
 plain-language read (undervalued / fair / overpriced) with a suggested entry
 price, breakeven and theta cost. It's a transparent heuristic on top of the
 model — **not investment advice** — and is labelled as such in the UI.
+
+## Model validation
+
+The **Model Validation** card (under the Monte Carlo Lab) checks whether the
+fancier models really describe the market or just memorise today's quotes:
+each model is fitted on part of the chain and tested on strikes it never saw,
+on the next expiry and, the next time you run it, on newer prices. It also
+checks the quotes themselves (no-arbitrage rules, put-call parity, bid-ask
+noise), shows the price distribution the market implies, and sums everything
+up as a reliability score with reasons. See
+[options-backend/README.md](options-backend/README.md#model-validation-overfitting-checks)
+for the methods.
