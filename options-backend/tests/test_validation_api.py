@@ -54,6 +54,7 @@ def test_report_cross_validates_every_model(client, monkeypatch):
     assert body["criteria"]["heston"]["dBIC"] == 0
     assert body["params"]["heston"]["rho"] == pytest.approx(-0.7, abs=0.05)
     assert "Heston" in body["headline"] and body["elapsedMs"] > 0
+    assert body["smileDegree"]["chosenDegree"] >= 2
 
 
 def test_folds_setting(client, monkeypatch):
