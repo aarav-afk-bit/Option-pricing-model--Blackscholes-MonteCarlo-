@@ -1,0 +1,13 @@
+/* ---------- Open interest ---------- */
+.oi-empty{ text-align:center; color:var(--text-faint); font-size:11.5px; padding:18px 14px; }
+.oi-stats{ display:grid; grid-template-columns:repeat(auto-fit, minmax(150px,1fr)); gap:8px; padding:12px 13px 0; }
+.oi-stats > div{ background:var(--panel2); border:1px solid var(--border-soft); border-radius:6px; padding:7px 10px; }
+.oi-stats .k{ display:block; font-size:9.5px; color:var(--text-faint); text-transform:uppercase; letter-spacing:.04em; }
+.oi-stats .v{ font-family:var(--mono); font-size:14px; color:var(--text); }
+.oi-charts{ display:grid; grid-template-columns:1fr 1fr; gap:14px; padding:12px 13px; }
+.oi-charts > div{ min-width:0; }
+.oi-chart-title{ display:flex; justify-content:space-between; align-items:center; gap:8px; font-family:var(--mono); font-size:10px; color:var(--text-faint); margin-bottom:6px; }
+.oi-chart-body{ position:relative; height:230px; }
+.oi-toggle{ background:none; border:1px solid var(--border); color:var(--amber); font-family:var(--mono); font-size:9.5px; padding:2px 8px; border-radius:10px; cursor:pointer; }
+.oi-note{ padding:0 13px 12px; font-size:11px; line-height:1.6; color:var(--text-dim); }
+@media (max-width:900px){ .oi-charts{ grid-template-columns:minmax(0,1fr); } }
