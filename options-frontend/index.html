@@ -254,6 +254,27 @@
       </div>
     </div>
 
+    <section class="card stress-card" id="stressCard">
+      <link rel="stylesheet" href="css/stress.css">
+      <div class="card-head"><h3>Price × Volatility Stress Test</h3><span class="tag">P&amp;L if price and IV move together</span></div>
+      <div class="stress-controls">
+        <label>Position
+          <select id="stressSide"><option value="long" selected>Long (bought)</option><option value="short">Short (sold)</option></select>
+        </label>
+        <label>When
+          <select id="stressWhen">
+            <option value="0" selected>Right now</option>
+            <option value="1">After 1 day</option>
+            <option value="7">After 1 week</option>
+            <option value="half">Halfway to expiry</option>
+            <option value="expiry">At expiry</option>
+          </select>
+        </label>
+      </div>
+      <div id="stressBody"><div class="stress-empty">Fetch live data (or fill the input strip) to stress-test the contract.</div></div>
+      <script src="js/stress.js" defer></script>
+    </section>
+
     <section class="card mc-lab" id="mcLab">
       <div class="card-head"><h3>Monte Carlo Lab</h3><span class="tag">simulation vs Black-Scholes</span></div>
       <div class="mc-controls">
