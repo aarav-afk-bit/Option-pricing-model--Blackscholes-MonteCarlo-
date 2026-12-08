@@ -152,6 +152,12 @@ Errors follow the lab's conventions: 400 bad input, 422 too few liquid
 quotes, 502 NSE unavailable. The main report takes about a second; the
 stability call about 3–5 seconds.
 
+Both endpoints share the lab's per-visitor rate limit (`ratelimit.py`): a
+default report costs 3 units (1 + 0.4 per fold), a 20-sample stability check
+6 (2 + 1 per 5 samples). Identical requests within 60 seconds are answered
+from an in-memory cache (`validation/cache.py`, header `X-Cache: HIT`) and
+cost nothing.
+
 ## Monte Carlo Lab
 
 Simulation-based pricing that runs side by side with Black-Scholes

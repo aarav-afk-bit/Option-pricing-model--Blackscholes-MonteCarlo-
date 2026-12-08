@@ -23,6 +23,10 @@ resamples of the quotes and reports how far each parameter moves, and runs a
 self-test: can each model recover its own parameters from prices it generated
 plus realistic noise? With strike/type it turns the parameter uncertainty into
 a price range for that contract. (Slower, so it is a separate call.) Rate and div are percentages.
+
+Both endpoints share the Monte Carlo Lab's per-visitor rate limit (a default
+report costs 3 units, a 20-sample stability check 6) and serve identical
+requests from a 60-second cache, which costs nothing.
 """
 
 import time
@@ -31,8 +35,10 @@ from flask import Blueprint, jsonify, request
 
 from mc_routes import BadInput, _num
 from montecarlo.calibrate import MODEL_NAMES, N_PARAMS, fit_all, params_dict, prepare, select_quotes
+from ratelimit import rate_limited
 from validation.arbitrage import static_arbitrage
 from validation.bootstrap import DEFAULT_SAMPLES, stability
+from validation.cache import cached
 from validation.contract import contract_view, price_band
 from validation.criteria import information_criteria
 from validation.crossval import DEFAULT_FOLDS, cross_validate
@@ -137,7 +143,27 @@ def int_arg(name, default, low, high):
         raise ApiError(400, str(exc)) from None
 
 
+def _report_cost():
+    """Rate-limit units (a 50,000-path lab run = 1): every model is refitted once per fold."""
+    try:
+        folds = float(request.args.get("folds") or DEFAULT_FOLDS)
+    except ValueError:
+        return 1.0                       # malformed: the view rejects it with 400
+    return 1 + 0.4 * folds if 2 <= folds <= 20 else 1.0
+
+
+def _stability_cost():
+    """About one unit per five bootstrap refits, plus the recovery self-test."""
+    try:
+        samples = float(request.args.get("samples") or DEFAULT_SAMPLES)
+    except ValueError:
+        return 1.0                       # malformed: the view rejects it with 400
+    return 2 + samples / 5 if 5 <= samples <= 60 else 1.0
+
+
 @validation_api.get("/api/validation/<symbol>")
+@cached
+@rate_limited(_report_cost)
 def validation_report(symbol):
     started = time.perf_counter()
     folds = int_arg("folds", DEFAULT_FOLDS, 2, 20)
@@ -169,6 +195,8 @@ def validation_report(symbol):
 
 
 @validation_api.get("/api/validation/<symbol>/stability")
+@cached
+@rate_limited(_stability_cost)
 def stability_report(symbol):
     started = time.perf_counter()
     samples = int_arg("samples", DEFAULT_SAMPLES, 5, 60)
