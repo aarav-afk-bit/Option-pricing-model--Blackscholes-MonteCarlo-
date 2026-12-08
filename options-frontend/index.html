@@ -174,6 +174,7 @@
       <div class="summary-head">
         <span class="summary-eyebrow">In plain English</span>
         <span class="summary-title" id="summaryTitle"></span>
+        <button class="export-btn" id="exportCsvBtn" title="Download inputs, analysis, Monte Carlo results and the option chain as a spreadsheet">⬇ CSV</button>
       </div>
       <ul class="summary-list" id="summaryList"></ul>
       <div class="summary-foot">Model figures assume Black-Scholes with today's volatility. Educational only — not investment advice.</div>
@@ -230,7 +231,7 @@
       </div>
 
       <div class="card">
-        <div class="card-head"><h3>Contract</h3><span class="tag">live selection</span></div>
+        <div class="card-head"><h3>Contract</h3><button class="tag tag-btn" id="copyLinkBtn" title="Copy a link that reopens this contract">copy link</button></div>
         <div class="card-body">
           <div class="data-row"><span class="k">Expiry</span><span class="v" id="ctExpiry">—</span></div>
           <div class="data-row"><span class="k">Days to Expiry</span><span class="v" id="ctDays">—</span></div>
@@ -372,6 +373,7 @@
       <div class="chart-card"><div class="card-head"><h3>Delta &amp; Gamma vs. Spot</h3></div><div class="chart-body"><canvas id="chartGreeksSpot"></canvas></div></div>
       <div class="chart-card"><div class="card-head"><h3>Monte Carlo Terminal Price Distribution</h3></div><div class="chart-body"><canvas id="chartMC"></canvas></div></div>
       <div class="chart-card"><div class="card-head"><h3>Implied Volatility Smile</h3><span class="tag" id="smileTag">NSE IV by strike</span></div><div class="chart-body"><canvas id="chartSmile"></canvas></div></div>
+      <div class="chart-card" id="termCard"><div class="card-head"><h3>Volatility Term Structure</h3><span class="tag" id="termTag">ATM IV by expiry</span></div><div class="chart-body"><canvas id="chartTerm"></canvas></div><div class="term-foot" id="termFoot">Pick a symbol to compare implied volatility across expiries.</div><script src="js/term-structure.js" defer></script></div>
     </div>
 
     <div class="card chain-card">
@@ -387,6 +389,13 @@
       </div>
     </div>
 
+    <section class="card scan-card" id="scanner">
+      <link rel="stylesheet" href="css/scanner.css">
+      <div class="card-head"><h3>Mispricing Scanner</h3><button class="scan-refresh" id="scanRefresh" title="Re-scan the current expiry">rescan</button></div>
+      <div id="scanBody"><div class="scan-empty">Load a symbol to scan its option chain.</div></div>
+      <script src="js/scanner.js" defer></script>
+    </section>
+
     <div class="footer-note">BLACK-SCHOLES · CRR BINOMIAL · MONTE CARLO — CHARTS COMPUTED CLIENT-SIDE · CONTRACT DATA FETCHED LIVE FROM NSE VIA BACKEND</div>
   </main>
 </div>
@@ -395,7 +404,9 @@
 <script src="js/pricing.js"></script>
 <script src="js/api.js"></script>
 <script src="js/mc-lab.js"></script>
+<script src="js/export.js"></script>
 <script src="js/app.js"></script>
 <script src="js/glossary.js"></script>
+<script src="js/permalink.js"></script>
 </body>
 </html>
