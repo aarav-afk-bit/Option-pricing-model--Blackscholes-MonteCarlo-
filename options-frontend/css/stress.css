@@ -1,0 +1,14 @@
+/* ---------- Price x volatility stress grid ---------- */
+.stress-controls{ display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; padding:10px 13px; border-bottom:1px solid var(--border-soft); font-size:11px; color:var(--text-dim); }
+.stress-controls label{ display:flex; align-items:center; gap:6px; }
+.stress-controls select{ background:var(--panel2); border:1px solid var(--border); color:var(--text); font-family:var(--mono); font-size:11px; padding:5px 6px; border-radius:5px; }
+.stress-empty{ text-align:center; color:var(--text-faint); font-size:11.5px; padding:18px 14px; }
+.stress-wrap{ overflow-x:auto; padding:12px 13px 0; }
+.stress-table{ width:100%; border-collapse:collapse; font-family:var(--mono); font-size:10.5px; }
+.stress-table th{ font-weight:600; font-size:9.5px; color:var(--text-faint); padding:5px 6px; text-align:right; white-space:nowrap; }
+.stress-table thead th, .stress-table tr:first-child th{ border-bottom:1px solid var(--border); }
+.stress-table th.now{ color:var(--amber); }
+.stress-table tr.now th{ color:var(--amber); }
+.stress-table td{ padding:6px; text-align:right; color:var(--text); border:1px solid var(--bg); white-space:nowrap; }
+.stress-table td.origin{ outline:1px solid var(--amber); outline-offset:-1px; }
+.stress-note{ padding:10px 13px 12px; font-size:11px; line-height:1.6; color:var(--text-dim); }
