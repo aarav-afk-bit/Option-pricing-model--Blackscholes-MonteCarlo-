@@ -79,6 +79,6 @@ def test_select_quotes_uses_out_of_the_money_mids_and_drops_junk():
         {"strikePrice": 27000, "CE": {"lastPrice": 0.2}},                                  # too cheap
     ]
     assert select_quotes(rows, S) == [
-        {"strike": 24000.0, "type": "put", "market": 100.0},
-        {"strike": 25000.0, "type": "call", "market": 80.0},
+        {"strike": 24000.0, "type": "put", "market": 100.0, "halfSpread": 1.0},
+        {"strike": 25000.0, "type": "call", "market": 80.0, "halfSpread": 0.0},
     ]
