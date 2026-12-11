@@ -20,9 +20,13 @@ stale quotes from dragging the parameters to extremes.
 Fitting needs thousands of evaluations, so prices come from vectorised
 closed forms (all strikes at once), not simulation; the calibrated
 parameters are then used by the Monte Carlo models.
+
+The "best" model is chosen by BIC, which charges for every parameter, not by
+the raw fit error, which always favours the model with the most knobs.
 """
 
 import math
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.optimize import least_squares
@@ -31,6 +35,7 @@ from scipy.stats import norm
 from montecarlo.heston import HestonParams, heston_prices
 from montecarlo.jumps import JumpParams
 from pricing import implied_volatility
+from validation.criteria import best_by_bic, information_criteria
 
 HESTON_KAPPA = 2.0
 
@@ -88,64 +93,161 @@ def select_quotes(rows, spot, option_side=None):
     return sorted(quotes, key=lambda x: x["strike"])
 
 
-def calibrate(quotes, S, T, r, q=0.0):
-    """Fit all three models to `quotes` and return their parameters, prices and errors."""
+MODEL_NAMES = ("blackScholes", "heston", "jumps")
+N_PARAMS = {"blackScholes": 1, "heston": 3, "jumps": 4}
+
+# Robust loss scale: residuals beyond ~0.5 vol points count linearly, not quadratically.
+ROBUST = {"loss": "soft_l1", "f_scale": 0.005}
+
+
+@dataclass(frozen=True)
+class Market:
+    """The quotes of one expiry that have an implied volatility, as arrays sorted by strike."""
+    S: float
+    T: float
+    r: float
+    q: float
+    K: np.ndarray
+    is_call: np.ndarray
+    market: np.ndarray
+    ivs: np.ndarray
+    vega: np.ndarray
+
+    def __len__(self):
+        return len(self.K)
+
+    def subset(self, idx):
+        """The same market restricted to some quotes (boolean mask or index array)."""
+        return replace(self, K=self.K[idx], is_call=self.is_call[idx], market=self.market[idx],
+                       ivs=self.ivs[idx], vega=self.vega[idx])
+
+    def iv_error(self, model_prices):
+        """Pricing error of each quote in implied-volatility units (price error / vega)."""
+        return (model_prices - self.market) / self.vega
+
+    def prices(self, name, x):
+        return model_prices(name, x, self.S, self.K, self.T, self.r, self.q, self.is_call)
+
+    def quotes(self):
+        return [{"strike": float(k), "type": "call" if c else "put", "market": float(m), "iv": float(v)}
+                for k, c, m, v in zip(self.K, self.is_call, self.market, self.ivs, strict=True)]
+
+
+def prepare(quotes, S, T, r, q=0.0, min_quotes=5):
+    """Quotes -> Market, dropping any whose implied volatility cannot be solved."""
+    quotes = sorted(quotes, key=lambda x: x["strike"])
     K = np.array([x["strike"] for x in quotes], dtype=float)
-    is_call = np.array([x["type"] == "call" for x in quotes])
+    is_call = np.array([x["type"] == "call" for x in quotes], dtype=bool)
     market = np.array([x["market"] for x in quotes], dtype=float)
     ivs = np.array([implied_volatility(m, S, k, T, r, q, "call" if c else "put") or np.nan
                     for m, k, c in zip(market, K, is_call, strict=True)])
     keep = np.isfinite(ivs)
     K, is_call, market, ivs = K[keep], is_call[keep], market[keep], ivs[keep]
-    if len(K) < 5:
-        raise ValueError("need at least 5 liquid out-of-the-money quotes to calibrate")
+    if len(K) < min_quotes:
+        raise ValueError(f"need at least {min_quotes} liquid out-of-the-money quotes to calibrate")
     vega = np.maximum(bs_vega(S, K, T, r, q, ivs), 1e-8)
+    return Market(float(S), float(T), float(r), float(q), K, is_call, market, ivs, vega)
 
-    def iv_error(model_prices):
-        return (model_prices - market) / vega
 
-    def summary(prices, params):
-        err = iv_error(prices)
-        return {
-            "params": params,
+# Heston: x = [vol, vol of vol, rho], with v0 = theta.
+def heston_from(x):
+    v = float(x[0]) ** 2
+    return HestonParams(v0=v, theta=v, kappa=HESTON_KAPPA, xi=float(x[1]), rho=float(x[2]))
+
+
+# Merton: x = [diffusion vol, jumps per year, mean log jump, jump spread].
+def merton_from(x):
+    return float(x[0]), JumpParams(lam=float(x[1]), jump_mean=float(x[2]), jump_vol=float(x[3]))
+
+
+def model_prices(name, x, S, K, T, r, q, is_call):
+    """Prices of `name` with parameter vector `x` at any strikes (and expiry)."""
+    if name == "blackScholes":
+        return bs_prices(S, K, T, r, q, float(x[0]), is_call)
+    if name == "heston":
+        return heston_prices(S, K, T, r, q, heston_from(x), is_call)
+    if name == "jumps":
+        return merton_prices(S, K, T, r, q, *merton_from(x), is_call)
+    raise ValueError(f"unknown model {name!r}")
+
+
+def params_dict(name, x):
+    if name == "blackScholes":
+        return {"vol": float(x[0])}
+    if name == "heston":
+        return heston_from(x).as_dict()
+    sigma, jumps = merton_from(x)
+    return {"vol": sigma, **jumps.as_dict()}
+
+
+def bounds_for(name, flat):
+    """Parameter limits. Merton's diffusion vol is kept to a realistic share of the market
+    level (`flat`, the Black-Scholes fit) so jumps can't replace it entirely."""
+    if name == "blackScholes":
+        return [0.01], [3.0]
+    if name == "heston":
+        return [0.02, 0.05, -0.99], [2.0, 4.0, 0.99]
+    return [0.4 * flat, 0.0, -0.4, 0.01], [1.5 * flat, 12.0, 0.2, 0.4]
+
+
+def fit_model(name, m, flat=None, x0=None):
+    """Least-squares parameter vector of one model for Market `m`.
+
+    `flat` is the Black-Scholes vol of the same quotes (fitted if not given); `x0` is an
+    optional warm start, e.g. the fit to the full chain when refitting a subset.
+    """
+    if name == "blackScholes":
+        start, extra = [float(np.median(m.ivs))], {}
+    else:
+        if flat is None:
+            flat = float(fit_model("blackScholes", m)[0])
+        start = [flat, 0.5, -0.5] if name == "heston" else [0.8 * flat, 1.0, -0.05, 0.08]
+        extra = ROBUST
+    lo, hi = bounds_for(name, flat)
+    if x0 is not None:
+        start = x0
+    start = np.clip(np.asarray(start, dtype=float), np.add(lo, 1e-6), np.subtract(hi, 1e-6))
+    fit = least_squares(lambda x: m.iv_error(m.prices(name, x)), start, bounds=(lo, hi), **extra)
+    return fit.x
+
+
+def fit_all(m, warm=None):
+    """Parameter vectors of every model, keyed by name. `warm` = earlier vectors to start from."""
+    warm = warm or {}
+    xs = {"blackScholes": fit_model("blackScholes", m, x0=warm.get("blackScholes"))}
+    flat = float(xs["blackScholes"][0])
+    for name in ("heston", "jumps"):
+        xs[name] = fit_model(name, m, flat=flat, x0=warm.get(name))
+    return xs
+
+
+def rms_vol_pts(errors):
+    """Root-mean-square of IV errors, in volatility points."""
+    return float(np.sqrt(np.mean(np.square(errors))) * 100)
+
+
+def calibrate(quotes, S, T, r, q=0.0):
+    """Fit all three models to `quotes` and return their parameters, prices and errors."""
+    m = prepare(quotes, S, T, r, q)
+    xs = fit_all(m)
+    fits, errors = {}, {}
+    for name in MODEL_NAMES:
+        prices = m.prices(name, xs[name])
+        errors[name] = m.iv_error(prices)
+        fits[name] = {
+            "params": params_dict(name, xs[name]),
             "prices": prices.round(4).tolist(),
-            "rmseVolPts": float(np.sqrt(np.mean(err ** 2)) * 100),
-            "rmseRupees": float(np.sqrt(np.mean((prices - market) ** 2))),
+            "rmseVolPts": rms_vol_pts(errors[name]),
+            "rmseRupees": float(np.sqrt(np.mean((prices - m.market) ** 2))),
         }
-
-    # Black-Scholes: one volatility for every strike.
-    bs_fit = least_squares(lambda x: iv_error(bs_prices(S, K, T, r, q, x[0], is_call)),
-                           [float(np.median(ivs))], bounds=([0.01], [3.0]))
-    flat = float(bs_fit.x[0])
-
-    # Robust loss scale: residuals beyond ~0.5 vol points count linearly, not quadratically.
-    robust = {"loss": "soft_l1", "f_scale": 0.005}
-
-    # Heston: x = [vol, vol of vol, rho], with v0 = theta.
-    def heston_from(x):
-        v = float(x[0]) ** 2
-        return HestonParams(v0=v, theta=v, kappa=HESTON_KAPPA, xi=float(x[1]), rho=float(x[2]))
-    h_fit = least_squares(lambda x: iv_error(heston_prices(S, K, T, r, q, heston_from(x), is_call)),
-                          [flat, 0.5, -0.5], bounds=([0.02, 0.05, -0.99], [2.0, 4.0, 0.99]), **robust)
-    heston = heston_from(h_fit.x)
-
-    # Merton: x = [diffusion vol, jumps per year, mean log jump, jump spread]. The diffusion
-    # vol is kept to a realistic share of the market level so jumps can't replace it entirely.
-    def merton_from(x):
-        return float(x[0]), JumpParams(lam=float(x[1]), jump_mean=float(x[2]), jump_vol=float(x[3]))
-    m_fit = least_squares(lambda x: iv_error(merton_prices(S, K, T, r, q, *merton_from(x), is_call)),
-                          [0.8 * flat, 1.0, -0.05, 0.08],
-                          bounds=([0.4 * flat, 0.0, -0.4, 0.01], [1.5 * flat, 12.0, 0.2, 0.4]), **robust)
-    m_sigma, jumps = merton_from(m_fit.x)
-
-    fits = {
-        "blackScholes": summary(bs_prices(S, K, T, r, q, flat, is_call), {"vol": flat}),
-        "heston": summary(heston_prices(S, K, T, r, q, heston, is_call), heston.as_dict()),
-        "jumps": summary(merton_prices(S, K, T, r, q, m_sigma, jumps, is_call), {"vol": m_sigma, **jumps.as_dict()}),
-    }
+    criteria = information_criteria(errors, N_PARAMS)
+    for name in MODEL_NAMES:
+        fits[name]["bic"] = criteria[name]["bic"]
     return {
-        "quotes": [{"strike": float(k), "type": "call" if c else "put", "market": float(m), "iv": float(v)}
-                   for k, c, m, v in zip(K, is_call, market, ivs, strict=True)],
+        "quotes": m.quotes(),
         "fits": fits,
-        "best": min(fits, key=lambda name: fits[name]["rmseVolPts"]),
+        # The closest fit always favours more parameters; BIC charges for each one, so a
+        # model only wins if it fits enough better to justify its extra knobs.
+        "best": best_by_bic(criteria),
+        "bestInSample": min(fits, key=lambda name: fits[name]["rmseVolPts"]),
     }
