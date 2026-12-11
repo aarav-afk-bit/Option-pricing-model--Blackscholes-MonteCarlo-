@@ -349,6 +349,40 @@
       </div>
     </section>
 
+    <section class="card val-card" id="validation">
+      <link rel="stylesheet" href="css/validation.css">
+      <div class="card-head"><h3>Model Validation</h3><span class="tag">overfitting check</span></div>
+      <div class="val-controls">
+        <button class="run-btn" id="valRun">CHECK FOR OVERFITTING</button>
+        <label title="How many times each model is refitted, each time with a different set of strikes hidden">Folds
+          <select id="valFolds">
+            <option value="3">3</option>
+            <option value="5" selected>5</option>
+            <option value="10">10</option>
+          </select>
+        </label>
+        <span class="mc-status" id="valStatus">Fits each model on part of the chain and tests it on strikes it never saw.</span>
+      </div>
+      <details class="val-explain">
+        <summary>What is overfitting, and how does this card check for it?</summary>
+        <p>Give a model enough parameters and it can match today's option prices almost exactly — including their noise: stale
+          last trades, rounding, wide spreads. Such a model looks best on the prices it was fitted to and worst on anything else.
+          Black-Scholes has 1 parameter, Heston 3, Merton jumps 4, so a lower fit error for the bigger models proves nothing by itself.</p>
+        <ul>
+          <li><strong>Unseen strikes</strong> — each model is refitted with some strikes hidden, then prices them (cross-validation).</li>
+          <li><strong>Penalties</strong> — BIC charges for every parameter; a model must fit enough better to earn its extra ones.</li>
+          <li><strong>Stability</strong> — refits on resampled quotes, and a self-test on the model's own synthetic prices, show which parameters the chain really pins down.</li>
+          <li><strong>Time</strong> — the parameters are tested on the next expiry, and on newer prices the next time you run the check.</li>
+          <li><strong>Data</strong> — quotes that break no-arbitrage rules or put-call parity, and the bid-ask spread, set how closely any model should fit.</li>
+          <li><strong>Underfitting</strong> — the opposite failure: misses in a systematic pattern mean the model is too simple for the smile.</li>
+        </ul>
+        <p>The ★ model is the simplest one that holds up on unseen strikes. Educational only — none of this is investment advice.</p>
+      </details>
+      <div id="valBody"><div class="val-empty">Load a symbol and expiry, then press "Check for overfitting" to see whether the
+        fancier models really describe the market better — or just memorise today's quotes.</div></div>
+      <script src="js/validation.js" defer></script>
+    </section>
+
     <div class="charts-grid">
       <div class="chart-card"><div class="card-head"><h3>Payoff Diagram at Expiry</h3></div><div class="chart-body"><canvas id="chartPayoff"></canvas></div></div>
       <div class="chart-card"><div class="card-head"><h3>Option Price vs. Spot Price</h3></div><div class="chart-body"><canvas id="chartVsSpot"></canvas></div></div>
