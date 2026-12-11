@@ -59,6 +59,7 @@ def test_endpoint_returns_one_point_per_expiry(client):
     assert first["expectedMovePct"] == pytest.approx(16.0 * (first["days"] / 365) ** 0.5, rel=1e-3)
     assert first["expectedMove"] == pytest.approx(SPOT * first["expectedMovePct"] / 100, rel=1e-3)
     assert body["shape"] == "inverted"
+    assert first["atmStraddle"] is None and first["straddleMovePct"] is None   # IV-only test chain: no prices
 
 
 def test_max_limits_the_number_of_expiries(client):
@@ -92,3 +93,24 @@ def test_nse_failure_and_unknown_symbol(client, monkeypatch):
 def test_registered_on_the_main_app():
     from app import app
     assert any(r.rule == "/api/term-structure/<symbol>" for r in app.url_map.iter_rules())
+
+
+def test_atm_straddle_uses_mids_and_needs_both_legs():
+    from analytics_routes import atm_straddle
+    rows = [{"strikePrice": 24500, "CE": {"bidprice": 99, "askPrice": 101, "lastPrice": 90}, "PE": {"lastPrice": 120}},
+            {"strikePrice": 24600, "CE": {"lastPrice": 50}, "PE": None}]
+    assert atm_straddle(rows, 24500) == pytest.approx(220)
+    assert atm_straddle(rows, 24600) is None
+    assert atm_straddle(rows, 24700) is None
+
+
+def test_points_carry_the_straddle_move(monkeypatch, client):
+    def chain(symbol, expiry=None):
+        rows = [dict(row(expiry, k, 15.0, 15.0), CE={"impliedVolatility": 15.0, "lastPrice": 300.0},
+                     PE={"impliedVolatility": 15.0, "lastPrice": 280.0}) for k in (24400, 24500, 24600)]
+        return {"records": {"underlyingValue": SPOT, "data": rows}}
+    monkeypatch.setattr(analytics_routes.nse_client, "get_option_chain", chain)
+    first = client.get("/api/term-structure/NIFTY").get_json()["points"][0]
+    assert first["atmStrike"] == 24500 and first["atmStraddle"] == 580
+    assert first["straddleMovePct"] == pytest.approx(580 / SPOT * 100, abs=1e-3)
+
