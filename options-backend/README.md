@@ -113,6 +113,51 @@ curl "http://localhost:5000/api/option-chain/RELIANCE"
 curl "http://localhost:5000/api/analyze/RELIANCE?strike=1340&expiry=28-Aug-2025&type=call"
 ```
 
+## Model validation (overfitting checks)
+
+A calibrated model with more parameters always fits today's quotes at least
+as well as a simpler one — that alone says nothing about whether it is
+better. `validation/` (routes in `validation_routes.py`) tests the fits the
+way a statistician would:
+
+| Check | Module | What it catches |
+|---|---|---|
+| k-fold cross-validation across strikes | `crossval.py` | Error on strikes hidden from the fit vs the fit error: overfitting |
+| AIC / AICc / BIC, parsimony rule | `criteria.py` | Extra parameters that don't pay for themselves (the lab's "best" model is now chosen by BIC) |
+| Bootstrap refits | `bootstrap.py` | Parameters the chain can't pin down (they wander, or sit on a limit) |
+| Parameter-recovery self-test | `recovery.py` | Models that can't recover their own parameters from their own prices plus noise |
+| Next-expiry test | `term.py` | Parameters tailored to one smile that don't carry over to the next expiry |
+| Replay of an earlier fit | `replay.py` | Parameters fitted to a moment's noise (the dashboard sends back its last fit) |
+| Smile degree by leave-one-out CV | `smile.py` | A smile curve wiggly enough to follow noise |
+| Runs test on the misses | `residuals.py` | Underfitting: misses in a systematic pattern |
+| Bid-ask noise floor | `noise.py` | Fitting mid-prices more finely than the spread allows |
+| Static no-arbitrage rules | `arbitrage.py` | Stale or bad quotes a flexible model would bend to fit |
+| Put-call parity | `parity.py` | The market's own forward and dividend yield; stale legs |
+
+It also reports the risk-neutral distribution implied by the cross-validated
+smile (`density.py`), the selected contract's price and smile-consistent
+Greeks under each model (`contract.py`), and a 0–100 reliability score whose
+listed deductions add up to the number (`score.py`).
+
+```bash
+# The overfitting report for one expiry (rate/div in %); add strike & type for
+# the contract view, nextExpiry for the next-expiry test
+curl "http://localhost:5000/api/validation/NIFTY?expiry=30-Dec-2026&rate=6.5&folds=5&strike=24500&type=call&nextExpiry=27-Jan-2027"
+
+# Bootstrap stability, recovery self-test and the contract's price range (a few seconds)
+curl "http://localhost:5000/api/validation/NIFTY/stability?expiry=30-Dec-2026&samples=20&strike=24500&type=call"
+```
+
+Errors follow the lab's conventions: 400 bad input, 422 too few liquid
+quotes, 502 NSE unavailable. The main report takes about a second; the
+stability call about 3–5 seconds.
+
+Both endpoints share the lab's per-visitor rate limit (`ratelimit.py`): a
+default report costs 3 units (1 + 0.4 per fold), a 20-sample stability check
+6 (2 + 1 per 5 samples). Identical requests within 60 seconds are answered
+from an in-memory cache (`validation/cache.py`, header `X-Cache: HIT`) and
+cost nothing.
+
 ## Monte Carlo Lab
 
 Simulation-based pricing that runs side by side with Black-Scholes
