@@ -11,6 +11,7 @@ without editing code:
   RATE_LIMIT_PER_MINUTE  Monte Carlo Lab work units each visitor regains per minute (0 = no limit)
   RATE_LIMIT_BURST       work units a visitor can spend at once
   TRUSTED_PROXY_HOPS     proxies in front of the app that append to X-Forwarded-For (Render: 1)
+  STALE_DATA_MAX_AGE     seconds the last good NSE response may stand in when NSE fails (0 = never)
 """
 
 import os
@@ -41,3 +42,5 @@ MC_SIMULATIONS = env_int("MC_SIMULATIONS", 30000, minimum=1000, maximum=2_000_00
 RATE_LIMIT_PER_MINUTE = env_float("RATE_LIMIT_PER_MINUTE", 20, minimum=0, maximum=10_000)
 RATE_LIMIT_BURST = env_float("RATE_LIMIT_BURST", 12, minimum=1, maximum=10_000)
 TRUSTED_PROXY_HOPS = env_int("TRUSTED_PROXY_HOPS", 1, minimum=0, maximum=5)
+# When NSE fails, serve its last good answer for up to this long (flagged as stale) instead of an error.
+STALE_DATA_MAX_AGE = env_float("STALE_DATA_MAX_AGE", 900, minimum=0, maximum=86_400)

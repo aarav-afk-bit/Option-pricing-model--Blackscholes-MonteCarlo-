@@ -68,6 +68,21 @@ def unexpected_error(exc):
     log.exception("Unhandled error on %s %s", request.method, request.path)
     return jsonify({"error": "internal server error", "status": 500}), 500
 
+
+# When NSE fails, nse_client may answer from its last good data. Track that per request and say
+# so in an X-Data-Stale header (seconds old) on every response, so no endpoint passes it off as live.
+@app.before_request
+def _start_stale_tracking():
+    nse_client.begin_request()
+
+
+@app.after_request
+def _mark_stale(response):
+    age = nse_client.stale_age()
+    if age is not None:
+        response.headers["X-Data-Stale"] = str(age)
+    return response
+
 DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -188,6 +203,8 @@ def option_chain(symbol):
         "strikes": sorted(strikes_set),
         "chain": chain,
         "fetchedAt": datetime.now(timezone.utc).isoformat(),
+        # Seconds old when NSE was down and its last good answer was used, else null.
+        "staleSeconds": nse_client.stale_age(),
     })
 
 
@@ -296,6 +313,7 @@ def analyze(symbol):
         },
         "suggestion": suggestion,
         "fetchedAt": datetime.now(timezone.utc).isoformat(),
+        "staleSeconds": nse_client.stale_age(),
     })
 
 
