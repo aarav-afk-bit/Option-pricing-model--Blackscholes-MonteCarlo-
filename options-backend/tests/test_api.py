@@ -157,3 +157,20 @@ def test_first_request_performs_the_cookie_handshake(monkeypatch):
     assert client.get_expiries("NIFTY") == ["30-Dec-2099"]
     assert urls[:2] == [nse_client.NSE_BASE, f"{nse_client.NSE_BASE}/option-chain"]
     assert urls[2].endswith("option-chain-contract-info")
+
+
+def test_deep_health_reports_whether_nse_is_reachable(client, monkeypatch):
+    import app as app_module
+    monkeypatch.setitem(app_module._nse_check, "result", None)
+    body = client.get("/api/health?deep=1").get_json()
+    assert body["status"] == "ok" and body["nse"]["reachable"] is True and body["nse"]["error"] is None
+
+    def blocked(self, url, params=None, retries=2):
+        raise RuntimeError("NSE request failed (last status: 403)")
+    monkeypatch.setattr(nse_client.NSEClient, "_get_json", blocked)
+    # Within a minute the earlier probe is reused; after that NSE is asked again.
+    assert client.get("/api/health?deep=1").get_json()["nse"]["reachable"] is True
+    monkeypatch.setitem(app_module._nse_check, "at", app_module._nse_check["at"] - 61)
+    nse = client.get("/api/health?deep=1").get_json()["nse"]
+    assert nse["reachable"] is False and "403" in nse["error"]
+    assert "nse" not in client.get("/api/health").get_json()      # the plain check never calls NSE

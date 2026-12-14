@@ -158,6 +158,18 @@ try{ if(localStorage.getItem('guideCollapsed')==='1') setGuideCollapsed(true); }
 /* ============================================================
    SYMBOL SELECT -> LOAD LIVE OPTION CHAIN (strikes / expiries)
 ============================================================ */
+/* After a failed chain fetch, ask the backend whether NSE itself is refusing it - the most common
+   cause, and one the user can only wait out - and replace the generic message if so. */
+async function explainNseFailure(symbol){
+  try{
+    const health = await apiGet('/api/health?deep=1', { timeout: HEALTH_TIMEOUT_MS });
+    if(symbol !== currentSymbol || !health.nse || health.nse.reachable) return;
+    showError(`NSE is refusing requests from the backend server right now (${health.nse.error || 'no answer'}). ` +
+      'NSE blocks or rate-limits cloud servers from time to time; the dashboard and backend are fine. ' +
+      'Try again in a few minutes.');
+  }catch(err){ /* the backend itself is unreachable: the original message already says so */ }
+}
+
 async function selectSymbol(symbol){
   clearError();
   const ref = companiesRef.find(c=>c.symbol===symbol);
@@ -194,6 +206,7 @@ async function selectSymbol(symbol){
     if(symbol !== currentSymbol) return;
     setStatus('LIVE FETCH FAILED — ' + symbol, 'error');
     showError(`Could not load the live NSE option chain for ${symbol}: ${err.message}. Make sure the backend (app.py) is running and reachable at ${API_BASE}, and that NSE isn't rate-limiting this connection.`);
+    explainNseFailure(symbol);
     expirySel.innerHTML = '<option>—</option>';
     strikeSel.innerHTML = '<option>—</option>';
   }
