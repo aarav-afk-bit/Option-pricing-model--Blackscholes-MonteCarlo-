@@ -28,6 +28,7 @@ from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
 import config
+from compression import init_compression
 from liquidity import liquidity_summary
 from mc_routes import mc_api
 from analytics_routes import analytics_api
@@ -48,6 +49,7 @@ app = Flask(__name__)
 # a preview + production URL). Defaults to "*" for local development.
 _allowed_origins = os.environ.get("FRONTEND_ORIGIN", "*")
 CORS(app, origins=_allowed_origins.split(",") if _allowed_origins != "*" else "*")
+init_compression(app)   # gzip JSON responses for clients that accept it
 
 logging.basicConfig(
     level=os.environ.get("LOG_LEVEL", "INFO").upper(),
