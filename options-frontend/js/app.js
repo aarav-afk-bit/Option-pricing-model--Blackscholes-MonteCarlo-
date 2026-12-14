@@ -279,6 +279,19 @@ function chainStats(rows){
   return { pcr: callOI ? putOI/callOI : null, maxPain: (callOI||putOI) ? maxPain : null };
 }
 
+/* Delta of one chain leg from its NSE implied volatility, with the rate and dividend in the
+   input strip; null without an IV. Traders often pick strikes by delta ("the 25-delta put"). */
+function chainLegDelta(leg, type, S, K, T){
+  const iv = leg && leg.impliedVolatility > 0 ? leg.impliedVolatility / 100 : null;
+  if(!iv || !(S > 0) || !(T > 0)) return null;
+  const r = (parseFloat(document.getElementById('pRate').value) || 6.5) / 100;
+  const q = (parseFloat(document.getElementById('pDiv').value) || 0) / 100;
+  const g = bsGreeks(S, K, T, r, iv, q);
+  return type === 'call' ? g.callDelta : g.putDelta;
+}
+
+let chainColumn = 'chg';          // second column on each side: change in OI, or delta
+
 function renderChainTable(expiry){
   const tbody = document.querySelector('#chainTable tbody');
   const legs = currentChain && currentChain.chain[expiry];
@@ -290,21 +303,47 @@ function renderChainTable(expiry){
   const selected = Number(document.getElementById('strikeSelect').value);
   const chgCls = (v)=> v>0 ? 'up' : v<0 ? 'down' : '';
   const ivTxt = (v)=> v ? Number(v).toFixed(1) : '—';
+  const T = daysToExpiry(expiry) / 365;
+  const showDelta = chainColumn === 'delta';
+  const deltaTxt = (d)=> d == null ? '—' : d.toFixed(2);
+  // Calls' and puts' deltas nearest +/-0.25 and +/-0.50: the strikes traders quote by delta.
+  const marks = new Set();
+  if(showDelta){
+    [['CE', 'call', 0.25], ['CE', 'call', 0.5], ['PE', 'put', -0.25], ['PE', 'put', -0.5]].forEach(([side, type, target])=>{
+      let best = null, gap = Infinity;
+      rows.forEach(r=>{
+        const d = chainLegDelta(r[side], type, spot, r.strike, T);
+        if(d != null && Math.abs(d - target) < gap){ gap = Math.abs(d - target); best = r.strike; }
+      });
+      if(best != null && gap < 0.1) marks.add(`${side}:${best}`);
+    });
+  }
+  const second = (r, side, type)=>{
+    const leg = r[side] || {};
+    if(!showDelta) return { text:fmtInt(leg.changeInOpenInterest), cls:chgCls(leg.changeInOpenInterest) };
+    return { text:deltaTxt(chainLegDelta(r[side], type, spot, r.strike, T)), cls:marks.has(`${side}:${r.strike}`) ? 'delta-mark' : '' };
+  };
+  const head = document.querySelectorAll('#chainTable thead tr:nth-child(2) th');
+  if(head.length === 9){
+    head[1].textContent = head[7].textContent = showDelta ? 'Delta' : 'Chg OI';
+    head[1].title = head[7].title = showDelta ? 'Black-Scholes delta from the strike\'s NSE implied volatility; highlighted: nearest 0.25 and 0.50' : 'Change in open interest today';
+  }
   const ltpTxt = (v)=> v ? Number(v).toFixed(2) : '—';
 
   tbody.innerHTML = rows.map(r=>{
     const c = r.CE||{}, p = r.PE||{};
     const cItm = r.strike < spot ? ' itm-call' : '', pItm = r.strike > spot ? ' itm-put' : '';
     const cls = [r.strike===atm?'atm':'', r.strike===selected?'selected':''].join(' ');
+    const callSecond = second(r, 'CE', 'call'), putSecond = second(r, 'PE', 'put');
     return `<tr class="${cls}" data-strike="${r.strike}">
       <td class="${cItm}" data-side="call">${fmtInt(c.openInterest)}</td>
-      <td class="${chgCls(c.changeInOpenInterest)}${cItm}" data-side="call">${fmtInt(c.changeInOpenInterest)}</td>
+      <td class="${callSecond.cls}${cItm}" data-side="call">${callSecond.text}</td>
       <td class="${cItm}" data-side="call">${ivTxt(c.impliedVolatility)}</td>
       <td class="ltp${cItm}" data-side="call">${ltpTxt(c.lastPrice)}</td>
       <td class="strike">${r.strike}</td>
       <td class="ltp${pItm}" data-side="put">${ltpTxt(p.lastPrice)}</td>
       <td class="${pItm}" data-side="put">${ivTxt(p.impliedVolatility)}</td>
-      <td class="${chgCls(p.changeInOpenInterest)}${pItm}" data-side="put">${fmtInt(p.changeInOpenInterest)}</td>
+      <td class="${putSecond.cls}${pItm}" data-side="put">${putSecond.text}</td>
       <td class="${pItm}" data-side="put">${fmtInt(p.openInterest)}</td>
     </tr>`;
   }).join('');
@@ -325,6 +364,12 @@ function highlightChainStrike(strike){
 }
 
 // Click a row to select that strike; clicking the call or put side also picks the option type.
+document.getElementById('chainColumnBtn').addEventListener('click', (e)=>{
+  chainColumn = chainColumn === 'delta' ? 'chg' : 'delta';
+  e.currentTarget.textContent = chainColumn === 'delta' ? 'show OI change' : 'show delta';
+  if(currentChain) renderChainTable(document.getElementById('expirySelect').value);
+});
+
 document.querySelector('#chainTable tbody').addEventListener('click', (e)=>{
   const tr = e.target.closest('tr[data-strike]');
   if(!tr) return;
