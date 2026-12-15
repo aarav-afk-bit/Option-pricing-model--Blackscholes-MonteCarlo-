@@ -30,6 +30,7 @@ from werkzeug.exceptions import HTTPException
 import config
 from liquidity import liquidity_summary
 from mc_routes import mc_api
+from security import init_security
 from analytics_routes import analytics_api
 from nse_client import nse_client, INDEX_SYMBOLS
 from pricing import (
@@ -42,6 +43,7 @@ from pricing import (
 )
 
 app = Flask(__name__)
+init_security(app)   # symbol check, no-store for live data, hardening headers
 
 # In production, lock this down to your actual Vercel domain via the
 # FRONTEND_ORIGIN env var (comma-separated if you have more than one, e.g.
