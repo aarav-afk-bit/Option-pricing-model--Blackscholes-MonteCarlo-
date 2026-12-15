@@ -268,6 +268,17 @@
           <div class="data-row"><span class="k">Expected move (±1σ)</span><span class="v" id="probMove">—</span></div>
           <div class="data-row"><span class="k">1σ range at expiry</span><span class="v" id="probRange">—</span></div>
           <div class="data-row"><span class="k">Model edge per lot</span><span class="v" id="probEdge">—</span></div>
+          <details class="pc" id="probCalc">
+            <summary>What are the chances the price…</summary>
+            <div class="pc-inputs">
+              <label>Target ₹<input type="number" id="pcTarget" step="50" min="0"></label>
+              <label>in days<input type="number" id="pcDays" step="1" min="1"></label>
+              <label class="pc-check" title="Use the implied volatility the market quotes at the strike nearest your target"><input type="checkbox" id="pcSmile" checked> market's vol at that strike</label>
+            </div>
+            <div id="pcOut"></div>
+          </details>
+          <link rel="stylesheet" href="css/prob-calc.css">
+          <script src="js/prob-calc.js" defer></script>
         </div>
       </div>
     </div>
