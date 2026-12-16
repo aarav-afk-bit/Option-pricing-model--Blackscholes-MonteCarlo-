@@ -54,6 +54,7 @@ def test_report_cross_validates_every_model(client, monkeypatch):
     assert body["criteria"]["heston"]["dBIC"] == 0
     assert body["params"]["heston"]["rho"] == pytest.approx(-0.7, abs=0.05)
     assert "Heston" in body["headline"] and body["elapsedMs"] > 0
+    assert body["smileDegree"]["chosenDegree"] >= 2
 
 
 def test_folds_setting(client, monkeypatch):
@@ -87,3 +88,27 @@ def test_nse_failure(client, monkeypatch):
 def test_registered_on_the_main_app():
     from app import app
     assert any(rule.rule == "/api/validation/<symbol>" for rule in app.url_map.iter_rules())
+
+
+def test_stability_report(client, monkeypatch):
+    serve(monkeypatch, {EXPIRY: chain_rows()})
+    body = client.get(f"/api/validation/NIFTY/stability?expiry={EXPIRY}&samples=8").get_json()
+    assert body["samples"] == 8 and body["quotes"] > 5
+    h = body["models"]["heston"]
+    assert h["status"] == "stable" and set(h["params"]) == {"vol0", "xi", "rho"}
+    assert client.get(f"/api/validation/NIFTY/stability?expiry={EXPIRY}&samples=500").status_code == 400
+
+
+def test_next_expiry_check(client, monkeypatch):
+    later = (date.today() + timedelta(days=65)).strftime("%d-%b-%Y")
+    serve(monkeypatch, {EXPIRY: chain_rows(), later: chain_rows(later)})
+    body = client.get(f"/api/validation/NIFTY?expiry={EXPIRY}&nextExpiry={later}").get_json()
+    cx = body["crossExpiry"]
+    assert cx["expiry"] == later and cx["bestTransfer"] == "heston"
+    assert cx["models"]["heston"]["transferVolPts"] < 0.2
+    assert client.get(f"/api/validation/NIFTY?expiry={EXPIRY}&nextExpiry={EXPIRY}").status_code == 400
+    # An empty next expiry is reported, not fatal.
+    empty = (date.today() + timedelta(days=95)).strftime("%d-%b-%Y")
+    cx = client.get(f"/api/validation/NIFTY?expiry={EXPIRY}&nextExpiry={empty}").get_json()["crossExpiry"]
+    assert "at least 5" in cx["error"]
+    assert client.get(f"/api/validation/NIFTY?expiry={EXPIRY}").get_json()["crossExpiry"] is None

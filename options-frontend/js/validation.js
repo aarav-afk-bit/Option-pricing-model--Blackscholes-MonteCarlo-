@@ -40,7 +40,36 @@ const ValidationFormat = (function(){
     });
   }
 
-  return { NAMES, ORDER, pts, pct, esc, verdictClass, paramsText, modelRows };
+  /* Parameters shown in percent (vols, jump sizes) vs plain numbers. */
+  const PERCENT = new Set(['vol', 'vol0', 'jump_mean', 'jump_vol']);
+  function paramValue(key, v){
+    if(v==null || !isFinite(v)) return '—';
+    return PERCENT.has(key) ? pct(v) : Number(v).toFixed(2);
+  }
+  const STATUS_CLASS = { stable:'ok', loose:'warn', 'at limit':'warn', unidentified:'bad' };
+
+  /* The server's JSON keys arrive sorted alphabetically; show parameters in their natural order. */
+  const PARAM_ORDER = { blackScholes:['vol'], heston:['vol0', 'xi', 'rho'], jumps:['vol', 'lam', 'jump_mean', 'jump_vol'] };
+
+  /* Bootstrap result -> one row per fitted parameter. */
+  function stabilityRows(result){
+    return ORDER.filter(id=> result.models[id]).flatMap(id=>
+      PARAM_ORDER[id].filter(key=> result.models[id].params[key]).map((key)=>[key, result.models[id].params[key]]).map(([key, p])=>({
+        model:id, modelName:NAMES[id], key, label:p.label, status:p.status, cls:STATUS_CLASS[p.status] || 'warn',
+        estimate:paramValue(key, p.estimate), range:`${paramValue(key, p.low)} – ${paramValue(key, p.high)}`,
+        share:p.rangeShare, atBound:p.atBound,
+      })));
+  }
+
+  /* The expiry after `current` in a list of DD-Mon-YYYY strings (sorted by date here, whatever their order). */
+  function nextExpiry(expiries, current){
+    const time = (e)=> Date.parse(e.replace(/-/g, ' '));
+    const t0 = time(current);
+    const later = expiries.filter(e=> /^\d{2}-[A-Za-z]{3}-\d{4}$/.test(e) && time(e) > t0).sort((a, b)=> time(a) - time(b));
+    return later[0] || null;
+  }
+
+  return { NAMES, ORDER, pts, pct, esc, verdictClass, paramsText, modelRows, paramValue, stabilityRows, STATUS_CLASS, nextExpiry };
 })();
 
 if(typeof document !== 'undefined' && document.getElementById('validation')) (function(){
@@ -127,6 +156,8 @@ if(typeof document !== 'undefined' && document.getElementById('validation')) (fu
     }
     const id = ++runId;
     const qs = new URLSearchParams({ expiry, rate:$('pRate').value || 6.5, div:$('pDiv').value || 0, folds:$('valFolds').value });
+    const next = F.nextExpiry(Array.from($('expirySelect').options, o=> o.value), expiry);
+    if(next) qs.set('nextExpiry', next);
     $('valRun').disabled = true;
     $('valRun').classList.add('loading');
     status.className = 'mc-status';
@@ -154,4 +185,75 @@ if(typeof document !== 'undefined' && document.getElementById('validation')) (fu
 
   $('valRun').addEventListener('click', run);
   window.Validation = { run, register, last:()=> lastData, F };
+})();
+
+/* ---------- Out-of-time: parameters fitted to this expiry, tested on the next ---------- */
+if(typeof window !== 'undefined' && window.Validation) window.Validation.register({
+  id:'nextExpiry', title:'Next-expiry test',
+  render(data, box){
+    const F = ValidationFormat, cx = data.crossExpiry;
+    if(!cx){ box.innerHTML = ''; return; }
+    if(cx.error){
+      box.innerHTML = `<h4>Next-expiry test · ${F.esc(cx.expiry)}</h4><p>Could not run: ${F.esc(cx.error)}</p>`;
+      return;
+    }
+    const rows = F.ORDER.filter(id=> cx.models[id]).map(id=>{
+      const m = cx.models[id];
+      return `<tr class="${cx.bestTransfer===id ? 'preferred' : ''}"><td>${F.esc(F.NAMES[id])}${cx.bestTransfer===id ? ' <span class="val-star">★</span>' : ''}</td>
+        <td><strong>${F.pts(m.transferVolPts)}</strong></td><td>${F.pts(m.refitVolPts)}</td><td>+${F.pts(Math.max(m.penaltyVolPts, 0))}</td></tr>`;
+    }).join('');
+    const best = F.NAMES[cx.bestTransfer];
+    box.innerHTML = `<h4>Next-expiry test · fitted to ${F.esc(data.expiry)}, tested on ${F.esc(cx.expiry)} (${cx.days} days, ${cx.quotes} quotes)</h4>
+      <table class="val-table val-small"><tr><th>Model</th><th title="Error on the next expiry using today's fitted parameters unchanged">With these parameters</th>
+        <th title="Error if the model were refitted to the next expiry">Refitted</th><th title="What was lost by not refitting">Penalty</th></tr>${rows}</table>
+      <p>A whole expiry the models never saw. ${F.esc(best)} carries over best: its parameters describe something lasting about the
+        market rather than one day's smile. A large penalty means the parameters were tailored to ${F.esc(data.expiry)} alone.</p>`;
+  },
+});
+
+/* ---------- Parameter stability: bootstrap the calibration ---------- */
+if(typeof window !== 'undefined' && window.Validation) (function(){
+  const F = ValidationFormat;
+  const cache = new WeakMap();   // report -> stability promise, so re-renders don't refetch
+
+  function fetchStability(data){
+    if(!cache.has(data)){
+      const qs = new URLSearchParams({ expiry:data.expiry, rate:data.rate*100, div:data.div*100, samples:20 });
+      cache.set(data, apiGet(`/api/validation/${encodeURIComponent(data.symbol)}/stability?${qs}`));
+    }
+    return cache.get(data);
+  }
+
+  function html(result){
+    const rows = F.stabilityRows(result);
+    const blocks = F.ORDER.filter(id=> result.models[id]).map(id=>{
+      const m = result.models[id];
+      return `<div class="val-stab-model"><div class="val-stab-name">${F.esc(F.NAMES[id])}
+          <span class="val-verdict ${F.STATUS_CLASS[m.status]}">${F.esc(m.status)}</span></div>
+        ${rows.filter(r=>r.model===id).map(r=>`
+          <div class="val-stab-row" title="90% of refits fell in ${F.esc(r.range)}: ${(r.share*100).toFixed(0)}% of the allowed range">
+            <span class="lbl">${F.esc(r.label)}</span>
+            <span class="est">${F.esc(r.estimate)}</span>
+            <span class="bar"><span class="${r.cls}" style="width:${Math.max(2, Math.min(100, r.share*100)).toFixed(1)}%"></span></span>
+            <span class="rng">${F.esc(r.range)}${r.atBound ? ' · on limit' : ''}</span>
+          </div>`).join('')}
+      </div>`;
+    }).join('');
+    const shaky = rows.filter(r=> r.status === 'unidentified' || r.atBound).map(r=> `${r.modelName}: ${r.label.toLowerCase()}${r.atBound ? " (stuck on its limit)" : ""}`);
+    return `<h4>Parameter stability · ${result.samples} bootstrap refits · ${Math.round(result.elapsedMs)} ms</h4>
+      <div class="val-stab">${blocks}</div>
+      <p>Each model was recalibrated on ${result.samples} resampled versions of today's quotes. Bars show how much of its
+        allowed range each parameter wandered over (90% of refits). A parameter the market pins down stays put;
+        ${shaky.length ? `<strong>${F.esc(shaky.join(', '))}</strong> ${shaky.length>1?'are':'is'} not pinned down by this expiry, so treat ${shaky.length>1?'those values':'that value'} as a guess, not a measurement.`
+          : 'here every parameter is pinned down well.'}</p>`;
+  }
+
+  window.Validation.register({
+    id:'stability', title:'Parameter stability',
+    render(data, box){
+      box.innerHTML = '<h4>Parameter stability</h4><p>Recalibrating on 20 resampled versions of the chain…</p>';
+      fetchStability(data).then((result)=>{ if(box.isConnected) box.innerHTML = html(result); })
+        .catch((err)=>{ if(box.isConnected) box.innerHTML = `<h4>Parameter stability</h4><p>Could not run: ${F.esc(err.message)}</p>`; });
+    },
+  });
 })();
