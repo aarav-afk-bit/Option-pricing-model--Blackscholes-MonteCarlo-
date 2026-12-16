@@ -40,7 +40,36 @@ const ValidationFormat = (function(){
     });
   }
 
-  return { NAMES, ORDER, pts, pct, esc, verdictClass, paramsText, modelRows };
+  /* Parameters shown in percent (vols, jump sizes) vs plain numbers. */
+  const PERCENT = new Set(['vol', 'vol0', 'jump_mean', 'jump_vol']);
+  function paramValue(key, v){
+    if(v==null || !isFinite(v)) return '—';
+    return PERCENT.has(key) ? pct(v) : Number(v).toFixed(2);
+  }
+  const STATUS_CLASS = { stable:'ok', loose:'warn', 'at limit':'warn', unidentified:'bad' };
+
+  /* The server's JSON keys arrive sorted alphabetically; show parameters in their natural order. */
+  const PARAM_ORDER = { blackScholes:['vol'], heston:['vol0', 'xi', 'rho'], jumps:['vol', 'lam', 'jump_mean', 'jump_vol'] };
+
+  /* Bootstrap result -> one row per fitted parameter. */
+  function stabilityRows(result){
+    return ORDER.filter(id=> result.models[id]).flatMap(id=>
+      PARAM_ORDER[id].filter(key=> result.models[id].params[key]).map((key)=>[key, result.models[id].params[key]]).map(([key, p])=>({
+        model:id, modelName:NAMES[id], key, label:p.label, status:p.status, cls:STATUS_CLASS[p.status] || 'warn',
+        estimate:paramValue(key, p.estimate), range:`${paramValue(key, p.low)} – ${paramValue(key, p.high)}`,
+        share:p.rangeShare, atBound:p.atBound,
+      })));
+  }
+
+  /* The expiry after `current` in a list of DD-Mon-YYYY strings (sorted by date here, whatever their order). */
+  function nextExpiry(expiries, current){
+    const time = (e)=> Date.parse(e.replace(/-/g, ' '));
+    const t0 = time(current);
+    const later = expiries.filter(e=> /^\d{2}-[A-Za-z]{3}-\d{4}$/.test(e) && time(e) > t0).sort((a, b)=> time(a) - time(b));
+    return later[0] || null;
+  }
+
+  return { NAMES, ORDER, pts, pct, esc, verdictClass, paramsText, modelRows, paramValue, stabilityRows, STATUS_CLASS, nextExpiry };
 })();
 
 if(typeof document !== 'undefined' && document.getElementById('validation')) (function(){
@@ -127,6 +156,8 @@ if(typeof document !== 'undefined' && document.getElementById('validation')) (fu
     }
     const id = ++runId;
     const qs = new URLSearchParams({ expiry, rate:$('pRate').value || 6.5, div:$('pDiv').value || 0, folds:$('valFolds').value });
+    const next = F.nextExpiry(Array.from($('expirySelect').options, o=> o.value), expiry);
+    if(next) qs.set('nextExpiry', next);
     $('valRun').disabled = true;
     $('valRun').classList.add('loading');
     status.className = 'mc-status';
@@ -154,4 +185,216 @@ if(typeof document !== 'undefined' && document.getElementById('validation')) (fu
 
   $('valRun').addEventListener('click', run);
   window.Validation = { run, register, last:()=> lastData, F };
+})();
+
+/* ---------- Data check: static no-arbitrage rules on the quotes ---------- */
+if(typeof window !== 'undefined' && window.Validation) window.Validation.register({
+  id:'arbitrage', title:'Quote check',
+  render(data, box){
+    const F = ValidationFormat, a = data.arbitrage;
+    if(!a){ box.innerHTML = ''; return; }
+    const KIND = { bound:'outside price bounds', monotonic:'wrong order', slope:'spread too steep', butterfly:'negative butterfly' };
+    if(a.clean){
+      box.innerHTML = `<h4>Quote check · ${a.checks} no-arbitrage checks on ${a.legs} quotes</h4>
+        <div class="val-ok">✓ All quotes are consistent with each other (allowing for bid-ask spreads).</div>`;
+      return;
+    }
+    const shown = a.violations.slice(0, 6);
+    box.innerHTML = `<h4>Quote check · ${a.violations.length} of ${a.checks} no-arbitrage checks fail on ${a.legs} quotes</h4>
+      <table class="val-table val-small"><tr><th>Problem</th><th>Strikes</th><th title="By how much, beyond the bid-ask spread">Size</th></tr>
+        ${shown.map(v=>`<tr><td>${F.esc(v.message)}</td><td>${v.strikes.map(k=>k.toLocaleString('en-IN')).join(' / ')}</td>
+          <td>₹${v.sizeRupees.toFixed(2)} <span class="val-k">${F.esc(KIND[v.type] || v.type)}</span></td></tr>`).join('')}
+      </table>
+      ${a.violations.length > shown.length ? `<p>…and ${a.violations.length - shown.length} more.</p>` : ''}
+      <p>Option prices across strikes must obey simple rules whatever the model — e.g. a higher-strike call can never cost more.
+        These quotes break them by more than their bid-ask spread, so they are probably stale or illiquid.
+        A flexible model will bend itself to fit them: that is overfitting to bad data. Strikes involved:
+        ${a.flaggedStrikes.slice(0, 12).map(k=>k.toLocaleString('en-IN')).join(', ')}${a.flaggedStrikes.length > 12 ? '…' : ''}.</p>`;
+  },
+});
+
+/* ---------- Put-call parity: the market's own forward and dividend yield ---------- */
+if(typeof window !== 'undefined' && window.Validation) (function(){
+  const F = ValidationFormat;
+  let chart = null;
+  window.Validation.register({
+    id:'parity', title:'Put-call parity',
+    render(data, box){
+      const p = data.parity;
+      if(!p){ box.innerHTML = ''; return; }
+      const inr = (v)=> '₹' + Number(v).toLocaleString('en-IN', { maximumFractionDigits:2 });
+      const advice = p.inputConsistent
+        ? `<div class="val-ok">✓ Consistent with the ${F.pct(p.inputDividendYield, 2)} dividend yield in the input strip.</div>`
+        : `<div class="val-warnline">The market implies a carry of <strong>${F.pct(p.impliedDividendYield, 2)}</strong> a year, not the
+             ${F.pct(p.inputDividendYield, 2)} entered — every model will try to "explain" the difference as skew.
+             <button class="run-btn secondary" id="valUseDiv">USE ${F.pct(p.impliedDividendYield, 2)}</button></div>`;
+      box.innerHTML = `<h4>Put-call parity · forward ${inr(p.forward)} from ${p.pairs} strikes</h4>
+        <div class="val-two">
+          <div>${advice}
+            <p>Each strike quoted on both sides implies a forward price: K + e<sup>rT</sup>(call − put). Their median,
+              ${inr(p.forward)}, is the market's own forward (your inputs give ${inr(p.modelForward)}). Strike-to-strike
+              scatter is ${inr(p.dispersionPts)}${p.outliers.length ? `; <strong>${p.outliers.map(k=>k.toLocaleString('en-IN')).join(', ')}</strong>
+              ${p.outliers.length>1?'are':'is'} far off — a stale call or put there` : ', with no outliers'}.</p></div>
+          <div><div class="val-chart-title">Forward implied by each strike</div><div class="val-chart-body"><canvas id="valParity"></canvas></div></div>
+        </div>`;
+      const btn = document.getElementById('valUseDiv');
+      if(btn) btn.addEventListener('click', ()=>{
+        const input = document.getElementById('pDiv');
+        input.value = (p.impliedDividendYield*100).toFixed(2);
+        input.dispatchEvent(new Event('input', { bubbles:true }));
+        input.dispatchEvent(new Event('change', { bubbles:true }));
+        btn.textContent = 'SET — RE-RUN TO APPLY';
+        btn.disabled = true;
+      });
+      if(!window.Chart) return;
+      if(chart) chart.destroy();
+      const pts = p.perStrike.map(r=>({ x:r.strike, y:r.forward }));
+      chart = new Chart(document.getElementById('valParity').getContext('2d'), {
+        type:'scatter',
+        data:{ datasets:[
+          { label:'Per strike', data:pts, pointRadius:3.5,
+            backgroundColor:p.perStrike.map(r=> r.outlier ? '#ff5c5c' : '#eae7dc') },
+          { label:'Median forward', type:'line', data:[{ x:pts[0].x, y:p.forward }, { x:pts[pts.length-1].x, y:p.forward }],
+            borderColor:'#3ddc84', borderWidth:1.5, pointRadius:0 },
+          { label:'From your inputs', type:'line', data:[{ x:pts[0].x, y:p.modelForward }, { x:pts[pts.length-1].x, y:p.modelForward }],
+            borderColor:'#7fd4ff', borderDash:[5,4], borderWidth:1.5, pointRadius:0 },
+        ] },
+        options:{ responsive:true, maintainAspectRatio:false, animation:false,
+          plugins:{ legend:{ labels:{ color:'#9b9c8f', font:{ family:'JetBrains Mono', size:10 }, boxWidth:12 } },
+            tooltip:{ callbacks:{ label:(c)=> `Strike ${c.parsed.x.toLocaleString('en-IN')}: forward ${inr(c.parsed.y)}` } } },
+          scales:{ x:{ ticks:{ color:'#5c5d54', font:{ family:'JetBrains Mono', size:9.5 }, maxRotation:0, callback:(v)=> Number(v).toLocaleString('en-IN') }, grid:{ color:'#1d1e18' } },
+                   y:{ ticks:{ color:'#5c5d54', font:{ family:'JetBrains Mono', size:9.5 }, callback:(v)=> Number(v).toLocaleString('en-IN') }, grid:{ color:'#1d1e18' } } } },
+      });
+    },
+  });
+})();
+
+/* ---------- Out-of-time: parameters fitted to this expiry, tested on the next ---------- */
+if(typeof window !== 'undefined' && window.Validation) window.Validation.register({
+  id:'nextExpiry', title:'Next-expiry test',
+  render(data, box){
+    const F = ValidationFormat, cx = data.crossExpiry;
+    if(!cx){ box.innerHTML = ''; return; }
+    if(cx.error){
+      box.innerHTML = `<h4>Next-expiry test · ${F.esc(cx.expiry)}</h4><p>Could not run: ${F.esc(cx.error)}</p>`;
+      return;
+    }
+    const rows = F.ORDER.filter(id=> cx.models[id]).map(id=>{
+      const m = cx.models[id];
+      return `<tr class="${cx.bestTransfer===id ? 'preferred' : ''}"><td>${F.esc(F.NAMES[id])}${cx.bestTransfer===id ? ' <span class="val-star">★</span>' : ''}</td>
+        <td><strong>${F.pts(m.transferVolPts)}</strong></td><td>${F.pts(m.refitVolPts)}</td><td>+${F.pts(Math.max(m.penaltyVolPts, 0))}</td></tr>`;
+    }).join('');
+    const best = F.NAMES[cx.bestTransfer];
+    box.innerHTML = `<h4>Next-expiry test · fitted to ${F.esc(data.expiry)}, tested on ${F.esc(cx.expiry)} (${cx.days} days, ${cx.quotes} quotes)</h4>
+      <table class="val-table val-small"><tr><th>Model</th><th title="Error on the next expiry using today's fitted parameters unchanged">With these parameters</th>
+        <th title="Error if the model were refitted to the next expiry">Refitted</th><th title="What was lost by not refitting">Penalty</th></tr>${rows}</table>
+      <p>A whole expiry the models never saw. ${F.esc(best)} carries over best: its parameters describe something lasting about the
+        market rather than one day's smile. A large penalty means the parameters were tailored to ${F.esc(data.expiry)} alone.</p>`;
+  },
+});
+
+/* ---------- Smile curve: how many wiggles do the quotes support? ---------- */
+if(typeof window !== 'undefined' && window.Validation) (function(){
+  const F = ValidationFormat;
+  const charts = {};
+  const TICK = { color:'#5c5d54', font:{ family:'JetBrains Mono', size:9.5 } };
+  const GRID = { color:'#1d1e18' };
+  const LEGEND = { labels:{ color:'#9b9c8f', font:{ family:'JetBrains Mono', size:10 }, boxWidth:12 } };
+  const title = (text)=> ({ display:true, text, color:'#7d7e72', font:{ family:'JetBrains Mono', size:9.5 } });
+  function draw(id, config){
+    if(!window.Chart) return;
+    if(charts[id]) charts[id].destroy();
+    charts[id] = new Chart(document.getElementById(id).getContext('2d'), config);
+  }
+
+  window.Validation.register({
+    id:'smile', title:'Smile curve',
+    render(data, box){
+      const sd = data.smileDegree;
+      if(!sd){ box.innerHTML = ''; return; }
+      const train = sd.degrees.map(d=>({ x:d.degree, y:d.trainVolPts })), loo = sd.degrees.map(d=>({ x:d.degree, y:d.looVolPts }));
+      const best = sd.degrees.find(d=> d.degree === sd.bestDegree);
+      const flex = sd.degrees[sd.degrees.length-1];
+      box.innerHTML = `<h4>Smile curve · degree ${sd.chosenDegree} chosen by leave-one-out cross-validation</h4>
+        <div class="val-two">
+          <div><div class="val-chart-title">Error vs curve flexibility</div><div class="val-chart-body"><canvas id="valSmileCv"></canvas></div></div>
+          <div><div class="val-chart-title">Market smile, chosen curve and most flexible curve</div><div class="val-chart-body"><canvas id="valSmileCurve"></canvas></div></div>
+        </div>
+        <p>A polynomial through the implied vols, from flat (degree 0) to very bendy (degree ${flex.degree}). The fit to the quotes
+          always improves with flexibility (${F.pts(train[0].y)} → ${F.pts(flex.trainVolPts)}), but the error on a quote left out of the fit
+          ${flex.looVolPts > best.looVolPts ? `bottoms out at degree ${best.degree} (${F.pts(best.looVolPts)}) and turns back up (${F.pts(flex.looVolPts)} at degree ${flex.degree})` : 'stops improving'}:
+          past that point the extra wiggles follow noise. Degree ${sd.chosenDegree} is the simplest curve within one standard error of the best.</p>`;
+      draw('valSmileCv', {
+        type:'line',
+        data:{ datasets:[
+          { label:'Fit to the quotes (training)', data:train, borderColor:'#9b9c8f', backgroundColor:'#9b9c8f', borderWidth:1.5, pointRadius:3 },
+          { label:'Left-out quote (cross-validated)', data:loo, borderColor:'#ffb020', backgroundColor:'#ffb020', borderWidth:2,
+            pointRadius:(c)=> c.raw && c.raw.x === sd.chosenDegree ? 7 : 3, pointStyle:(c)=> c.raw && c.raw.x === sd.chosenDegree ? 'star' : 'circle' },
+        ] },
+        options:{ responsive:true, maintainAspectRatio:false, animation:false,
+          plugins:{ legend:LEGEND, tooltip:{ callbacks:{ title:(it)=> it.length ? `Degree ${it[0].parsed.x}` : '', label:(c)=> `${c.dataset.label}: ${c.parsed.y.toFixed(3)} vol pts` } } },
+          scales:{ x:{ type:'linear', ticks:{ ...TICK, stepSize:1 }, grid:GRID, title:title('Polynomial degree (flexibility)') },
+                   y:{ beginAtZero:true, ticks:{ ...TICK }, grid:GRID, title:title('RMS error, vol pts') } } },
+      });
+      draw('valSmileCurve', {
+        type:'line',
+        data:{ datasets:[
+          { label:'Market', type:'scatter', data:data.quotes.map(q=>({ x:q.strike, y:q.iv*100 })), backgroundColor:'#eae7dc', pointRadius:3 },
+          { label:`Chosen (degree ${sd.chosenDegree})`, data:sd.curve.map(p=>({ x:p.strike, y:p.iv*100 })), borderColor:'#3ddc84', borderWidth:2, pointRadius:0 },
+          { label:`Most flexible (degree ${sd.flexibleDegree})`, data:sd.flexibleCurve.map(p=>({ x:p.strike, y:p.iv*100 })), borderColor:'#ff5c5c', borderDash:[4,3], borderWidth:1.5, pointRadius:0 },
+        ] },
+        options:{ responsive:true, maintainAspectRatio:false, animation:false, interaction:{ mode:'nearest', intersect:false },
+          plugins:{ legend:LEGEND, tooltip:{ callbacks:{ title:(it)=> it.length ? `Strike ${it[0].parsed.x.toLocaleString('en-IN')}` : '', label:(c)=> `${c.dataset.label}: ${c.parsed.y.toFixed(2)}%` } } },
+          scales:{ x:{ type:'linear', ticks:{ ...TICK, maxRotation:0, callback:(v)=> Number(v).toLocaleString('en-IN') }, grid:GRID },
+                   y:{ ticks:{ ...TICK, callback:(v)=> v+'%' }, grid:GRID, title:title('Implied volatility') } } },
+      });
+    },
+  });
+})();
+
+/* ---------- Parameter stability: bootstrap the calibration ---------- */
+if(typeof window !== 'undefined' && window.Validation) (function(){
+  const F = ValidationFormat;
+  const cache = new WeakMap();   // report -> stability promise, so re-renders don't refetch
+
+  function fetchStability(data){
+    if(!cache.has(data)){
+      const qs = new URLSearchParams({ expiry:data.expiry, rate:data.rate*100, div:data.div*100, samples:20 });
+      cache.set(data, apiGet(`/api/validation/${encodeURIComponent(data.symbol)}/stability?${qs}`));
+    }
+    return cache.get(data);
+  }
+
+  function html(result){
+    const rows = F.stabilityRows(result);
+    const blocks = F.ORDER.filter(id=> result.models[id]).map(id=>{
+      const m = result.models[id];
+      return `<div class="val-stab-model"><div class="val-stab-name">${F.esc(F.NAMES[id])}
+          <span class="val-verdict ${F.STATUS_CLASS[m.status]}">${F.esc(m.status)}</span></div>
+        ${rows.filter(r=>r.model===id).map(r=>`
+          <div class="val-stab-row" title="90% of refits fell in ${F.esc(r.range)}: ${(r.share*100).toFixed(0)}% of the allowed range">
+            <span class="lbl">${F.esc(r.label)}</span>
+            <span class="est">${F.esc(r.estimate)}</span>
+            <span class="bar"><span class="${r.cls}" style="width:${Math.max(2, Math.min(100, r.share*100)).toFixed(1)}%"></span></span>
+            <span class="rng">${F.esc(r.range)}${r.atBound ? ' · on limit' : ''}</span>
+          </div>`).join('')}
+      </div>`;
+    }).join('');
+    const shaky = rows.filter(r=> r.status === 'unidentified' || r.atBound).map(r=> `${r.modelName}: ${r.label.toLowerCase()}${r.atBound ? " (stuck on its limit)" : ""}`);
+    return `<h4>Parameter stability · ${result.samples} bootstrap refits · ${Math.round(result.elapsedMs)} ms</h4>
+      <div class="val-stab">${blocks}</div>
+      <p>Each model was recalibrated on ${result.samples} resampled versions of today's quotes. Bars show how much of its
+        allowed range each parameter wandered over (90% of refits). A parameter the market pins down stays put;
+        ${shaky.length ? `<strong>${F.esc(shaky.join(', '))}</strong> ${shaky.length>1?'are':'is'} not pinned down by this expiry, so treat ${shaky.length>1?'those values':'that value'} as a guess, not a measurement.`
+          : 'here every parameter is pinned down well.'}</p>`;
+  }
+
+  window.Validation.register({
+    id:'stability', title:'Parameter stability',
+    render(data, box){
+      box.innerHTML = '<h4>Parameter stability</h4><p>Recalibrating on 20 resampled versions of the chain…</p>';
+      fetchStability(data).then((result)=>{ if(box.isConnected) box.innerHTML = html(result); })
+        .catch((err)=>{ if(box.isConnected) box.innerHTML = `<h4>Parameter stability</h4><p>Could not run: ${F.esc(err.message)}</p>`; });
+    },
+  });
 })();
