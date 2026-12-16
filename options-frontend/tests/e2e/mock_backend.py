@@ -14,6 +14,7 @@ from datetime import date, timedelta
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "options-backend"))
 sys.path.insert(0, BACKEND)
 
+import config  # noqa: E402
 import nse_client  # noqa: E402
 from app import app  # noqa: E402
 from pricing import black_scholes  # noqa: E402
@@ -48,6 +49,9 @@ def fake_get_json(self, url, params=None, retries=2):
 
 nse_client.NSEClient._get_json = fake_get_json
 nse_client.NSEClient._refresh_session = lambda self: None
+# Every browser test comes from the same address, and each analysis also runs a simulation, so the
+# per-visitor rate limit would refuse requests part-way through the suite. It has its own unit tests.
+config.RATE_LIMIT_PER_MINUTE = 0
 
 if __name__ == "__main__":
     app.run(port=int(os.environ.get("PORT", 5000)))
