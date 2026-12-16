@@ -64,7 +64,7 @@ def test_extra_parameters_fit_noise_in_sample_but_not_out_of_sample():
     cv = cross_validate(m)
     models = cv["models"]
     assert models["heston"]["inSampleVolPts"] <= models["blackScholes"]["inSampleVolPts"]
-    assert cv["bestOutOfSample"] == "blackScholes"
+    assert cv["bestOutOfSample"] == "blackScholes" and cv["preferred"] == "blackScholes"
     for name in ("heston", "jumps"):
         assert models[name]["outOfSampleVolPts"] > models[name]["inSampleVolPts"]
 

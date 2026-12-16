@@ -20,6 +20,9 @@ stale quotes from dragging the parameters to extremes.
 Fitting needs thousands of evaluations, so prices come from vectorised
 closed forms (all strikes at once), not simulation; the calibrated
 parameters are then used by the Monte Carlo models.
+
+The "best" model is chosen by BIC, which charges for every parameter, not by
+the raw fit error, which always favours the model with the most knobs.
 """
 
 import math
@@ -32,6 +35,7 @@ from scipy.stats import norm
 from montecarlo.heston import HestonParams, heston_prices
 from montecarlo.jumps import JumpParams
 from pricing import implied_volatility
+from validation.criteria import best_by_bic, information_criteria
 
 HESTON_KAPPA = 2.0
 
@@ -226,17 +230,24 @@ def calibrate(quotes, S, T, r, q=0.0):
     """Fit all three models to `quotes` and return their parameters, prices and errors."""
     m = prepare(quotes, S, T, r, q)
     xs = fit_all(m)
-    fits = {}
+    fits, errors = {}, {}
     for name in MODEL_NAMES:
         prices = m.prices(name, xs[name])
+        errors[name] = m.iv_error(prices)
         fits[name] = {
             "params": params_dict(name, xs[name]),
             "prices": prices.round(4).tolist(),
-            "rmseVolPts": rms_vol_pts(m.iv_error(prices)),
+            "rmseVolPts": rms_vol_pts(errors[name]),
             "rmseRupees": float(np.sqrt(np.mean((prices - m.market) ** 2))),
         }
+    criteria = information_criteria(errors, N_PARAMS)
+    for name in MODEL_NAMES:
+        fits[name]["bic"] = criteria[name]["bic"]
     return {
         "quotes": m.quotes(),
         "fits": fits,
-        "best": min(fits, key=lambda name: fits[name]["rmseVolPts"]),
+        # The closest fit always favours more parameters; BIC charges for each one, so a
+        # model only wins if it fits enough better to justify its extra knobs.
+        "best": best_by_bic(criteria),
+        "bestInSample": min(fits, key=lambda name: fits[name]["rmseVolPts"]),
     }
