@@ -235,7 +235,12 @@ function daysToExpiry(expiry){
    that expiry's strikes if we don't already have them. */
 document.getElementById('expirySelect').addEventListener('change', async (e)=>{
   const expiry = e.target.value;
-  if(currentChain && currentChain.chain[expiry]){ populateStrikesForExpiry(expiry); return; }
+  if(currentChain && currentChain.chain[expiry]){
+    populateStrikesForExpiry(expiry);
+    // An earlier expiry may still be loading; this one is ready, so don't leave the status on "FETCHING".
+    if(document.getElementById('statusDot').classList.contains('pending')) setStatus('LIVE CHAIN LOADED — ' + currentSymbol, 'ok');
+    return;
+  }
   const symbol = currentSymbol;
   const strikeSel = document.getElementById('strikeSelect');
   strikeSel.disabled = true;
@@ -246,9 +251,13 @@ document.getElementById('expirySelect').addEventListener('change', async (e)=>{
     if(symbol !== currentSymbol) return;
     Object.assign(currentChain.chain, chain.chain);
     if(chain.spot != null){ currentChain.spot = chain.spot; document.getElementById('pSpot').value = chain.spot; }
+    // Another expiry may have been picked while this one loaded: keep its data, but leave the
+    // strike list to the expiry now selected (its own request fills it in).
+    if(document.getElementById('expirySelect').value !== expiry) return;
     populateStrikesForExpiry(expiry);
     setStatus('LIVE CHAIN LOADED — ' + symbol, 'ok');
   }catch(err){
+    if(symbol !== currentSymbol || document.getElementById('expirySelect').value !== expiry) return;
     setStatus('LIVE FETCH FAILED — ' + symbol, 'error');
     showError(`Could not load strikes for ${symbol} ${expiry}: ${err.message}`);
     strikeSel.innerHTML = '<option>—</option>';
@@ -353,6 +362,8 @@ function syncToggle(){
 document.getElementById('fetchBtn').addEventListener('click', fetchLiveAndAnalyze);
 document.getElementById('recalcBtn').addEventListener('click', recalcLocal);
 
+let analysisRequest = 0;          // id of the latest live analysis request
+
 async function fetchLiveAndAnalyze(){
   clearError();
   if(!currentSymbol){ showError('Search and select a symbol first.'); return; }
@@ -367,21 +378,29 @@ async function fetchLiveAndAnalyze(){
   if(!isNaN(ratePct)) params.r = ratePct/100;
   if(!isNaN(divPct)) params.q = divPct;
 
+  // Only the latest request may update the page: an earlier one (a double click, or a click
+  // before changing the strike) can answer later and would otherwise overwrite it.
+  const requestId = ++analysisRequest;
+  const symbol = currentSymbol;
   setStatus('RUNNING LIVE ANALYSIS…', 'pending');
   const btn = document.getElementById('fetchBtn');
   btn.classList.add('loading');
   btn.dataset.label = btn.dataset.label || btn.textContent;
   btn.textContent = 'FETCHING…';
   try{
-    const data = await Api.analyze(currentSymbol, params);
+    const data = await Api.analyze(symbol, params);
+    if(requestId !== analysisRequest || symbol !== currentSymbol) return;   // superseded
     applyAnalysis(data);
-    setStatus(`LIVE — ${currentSymbol} ${strike} ${optionType.toUpperCase()} · ${expiry}`, 'ok');
+    setStatus(`LIVE — ${symbol} ${strike} ${params.type.toUpperCase()} · ${expiry}`, 'ok');
   }catch(err){
+    if(requestId !== analysisRequest || symbol !== currentSymbol) return;
     setStatus('ANALYSIS FAILED', 'error');
     showError(`Live analysis failed: ${err.message}`);
   }finally{
-    btn.classList.remove('loading');
-    btn.textContent = btn.dataset.label;
+    if(requestId === analysisRequest){
+      btn.classList.remove('loading');
+      btn.textContent = btn.dataset.label;
+    }
   }
 }
 
