@@ -1,0 +1,6 @@
+/* ---------- Position size (sidebar) ---------- */
+.ps-inputs{ display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px; margin-bottom:8px; }
+.ps-inputs label{ display:flex; flex-direction:column; gap:3px; font-size:9.5px; color:var(--text-faint); text-transform:uppercase; letter-spacing:.04em; }
+.ps-inputs input{ width:100%; min-width:0; background:var(--panel2); border:1px solid var(--border); color:var(--text); font-family:var(--mono); font-size:11px; padding:5px 6px; border-radius:4px; }
+.ps-lots{ color:var(--amber) !important; font-size:13px; }
+.ps-note{ margin-top:6px; font-size:10px; line-height:1.45; color:var(--text-faint); }
