@@ -30,6 +30,27 @@ function clearError(){
   document.getElementById('errorBanner').classList.remove('show');
 }
 
+/* When NSE is down the backend answers from its last good data and says how old it is
+   (`staleSeconds`); say so plainly, since every number on the page is then that old. */
+function showStaleNotice(seconds){
+  let el = document.getElementById('staleBanner');
+  if(!el){
+    el = document.createElement('div');
+    el.id = 'staleBanner';
+    el.className = 'banner info';
+    el.setAttribute('role', 'status');
+    el.style.marginTop = '8px';
+    document.getElementById('errorBanner').after(el);
+  }
+  const stale = typeof seconds === 'number' && seconds >= 0;
+  el.classList.toggle('show', stale);
+  if(stale){
+    const age = seconds < 90 ? `${Math.round(seconds)} seconds` : `${Math.round(seconds / 60)} minutes`;
+    el.textContent = `NSE is not responding right now, so these are the last prices it sent, ${age} ago. ` +
+      'The analysis uses them as they are; fetch again in a minute for live prices.';
+  }
+}
+
 /* ============================================================
    INIT: load local reference data for search
 ============================================================ */
@@ -180,6 +201,7 @@ async function selectSymbol(symbol){
     const chain = await Api.optionChain(symbol);
     if(symbol !== currentSymbol) return;   // user picked another symbol meanwhile
     currentChain = chain;
+    showStaleNotice(chain.staleSeconds);
     document.getElementById('pSpot').value = chain.spot ?? '';
 
     const expiries = chain.expiries.length ? chain.expiries : Object.keys(chain.chain);
@@ -245,6 +267,7 @@ document.getElementById('expirySelect').addEventListener('change', async (e)=>{
     const chain = await Api.optionChain(symbol, expiry);
     if(symbol !== currentSymbol) return;
     Object.assign(currentChain.chain, chain.chain);
+    showStaleNotice(chain.staleSeconds);
     if(chain.spot != null){ currentChain.spot = chain.spot; document.getElementById('pSpot').value = chain.spot; }
     populateStrikesForExpiry(expiry);
     setStatus('LIVE CHAIN LOADED — ' + symbol, 'ok');
@@ -386,6 +409,7 @@ async function fetchLiveAndAnalyze(){
 }
 
 function applyAnalysis(data){
+  showStaleNotice(data.staleSeconds);
   // Fill param strip from the live response (still editable afterwards)
   document.getElementById('pSpot').value = data.spot;
   document.getElementById('pStrike').value = data.strike;

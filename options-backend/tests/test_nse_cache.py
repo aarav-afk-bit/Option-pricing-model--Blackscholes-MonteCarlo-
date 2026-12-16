@@ -1,4 +1,6 @@
-"""NSEClient's response cache: freshness, expiry and the size bound."""
+"""NSEClient's response cache: freshness, expiry, the size bound and the stale fallback."""
+
+import pytest
 
 import nse_client
 
@@ -53,3 +55,51 @@ def test_size_is_bounded_and_least_recently_used_goes_first(monkeypatch):
     client._cached("d", lambda: "d")
     assert list(client._cache) == ["c", "a", "d"]
     assert len(client._cache) == 3
+
+
+def failing_fetch():
+    raise RuntimeError("NSE request failed (last status: 403)")
+
+
+def test_last_good_answer_stands_in_when_nse_fails(monkeypatch):
+    client, clock = make_client(monkeypatch)
+    client.stale_ttl = 900
+    client._cached("chain", counting_fetch([], {"spot": 1}))
+    clock["now"] += 60                       # past the 5 s cache, NSE now failing
+    client.begin_request()
+    assert client._cached("chain", failing_fetch) == {"spot": 1}
+    assert client.stale_age() == 60
+    client.begin_request()                   # a new request starts clean
+    assert client.stale_age() is None
+
+
+def test_too_old_or_unknown_data_is_not_served(monkeypatch):
+    client, clock = make_client(monkeypatch)
+    client.stale_ttl = 900
+    client._cached("chain", counting_fetch([], 1))
+    clock["now"] += 901
+    with pytest.raises(RuntimeError):
+        client._cached("chain", failing_fetch)
+    with pytest.raises(RuntimeError):
+        client._cached("never-fetched", failing_fetch)
+
+
+def test_stale_fallback_can_be_turned_off(monkeypatch):
+    client, clock = make_client(monkeypatch)
+    client.stale_ttl = 0
+    client._cached("chain", counting_fetch([], 1))
+    clock["now"] += 10
+    with pytest.raises(RuntimeError):
+        client._cached("chain", failing_fetch)
+    assert client._last_good == {}
+
+
+def test_a_fresh_success_replaces_the_fallback(monkeypatch):
+    client, clock = make_client(monkeypatch)
+    client.stale_ttl = 900
+    client._cached("chain", counting_fetch([], "old"))
+    clock["now"] += 10
+    client._cached("chain", counting_fetch([], "new"))
+    clock["now"] += 10
+    client.begin_request()
+    assert client._cached("chain", failing_fetch) == "new" and client.stale_age() == 10

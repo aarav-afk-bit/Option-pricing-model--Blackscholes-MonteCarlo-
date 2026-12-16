@@ -80,6 +80,13 @@ Responses are cached in-memory for 5 seconds (configurable) so rapid UI
 interaction doesn't hammer NSE, and the session auto-refreshes if a request
 fails or every 4 minutes.
 
+If NSE fails (it rate-limits and blocks cloud IPs now and then), the last good
+answer for that symbol and expiry is served instead of an error, for up to
+`STALE_DATA_MAX_AGE` seconds (default 900; 0 turns this off). Such responses
+say so: `staleSeconds` in `/api/option-chain` and `/api/analyze`, and an
+`X-Data-Stale: <seconds>` header on any endpoint, and the dashboard shows a
+notice that the prices are that old.
+
 **Things to know:**
 - NSE rate-limits and sometimes blocks datacenter/cloud IPs. If you deploy
   this on AWS/GCP/a VPS and get persistent `502`s, try running it from a
