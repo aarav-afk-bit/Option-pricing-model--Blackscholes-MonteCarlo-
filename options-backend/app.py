@@ -40,6 +40,7 @@ from pricing import (
     implied_volatility,
     build_suggestion,
 )
+from validation_routes import validation_api
 
 app = Flask(__name__)
 
@@ -297,6 +298,9 @@ def analyze(symbol):
         "suggestion": suggestion,
         "fetchedAt": datetime.now(timezone.utc).isoformat(),
     })
+
+
+app.register_blueprint(validation_api)  # Model validation: /api/validation
 
 
 if __name__ == "__main__":
