@@ -1,12 +1,22 @@
 """
 Model validation API: does the calibration describe the market, or memorise it?
 
-  GET /api/validation/<symbol>?expiry=DD-Mon-YYYY&rate=&div=&folds=
+  GET /api/validation/<symbol>?expiry=DD-Mon-YYYY&rate=&div=&folds=&nextExpiry=DD-Mon-YYYY
+  GET /api/validation/<symbol>/stability?expiry=DD-Mon-YYYY&rate=&div=&samples=
 
 Calibrates Black-Scholes, Heston and Merton to that expiry's live chain, then
 reports for each model the in-sample error, the k-fold out-of-sample error,
 information criteria (AIC/AICc/BIC) and a verdict, plus a headline saying
-which model the evidence supports. Rate and div are percentages.
+which model the evidence supports, and the smile polynomial degree chosen by
+leave-one-out cross-validation, static no-arbitrage checks on the quotes, the
+forward / dividend yield implied by put-call parity and the risk-neutral
+distribution implied by the cross-validated smile, plus a runs test on each
+model's misses (systematic misses = underfitting).
+With nextExpiry, the parameters are also
+tested on that (later) expiry's quotes. /stability recalibrates on bootstrap
+resamples of the quotes and reports how far each parameter moves, and runs a
+self-test: can each model recover its own parameters from prices it generated
+plus realistic noise? (Slower, so it is a separate call.) Rate and div are percentages.
 """
 
 import time
@@ -14,11 +24,19 @@ import time
 from flask import Blueprint, jsonify, request
 
 from mc_routes import BadInput, _num
-from montecarlo.calibrate import MODEL_NAMES, N_PARAMS, fit_all, params_dict
+from montecarlo.calibrate import MODEL_NAMES, N_PARAMS, fit_all, params_dict, prepare, select_quotes
+from validation.arbitrage import static_arbitrage
+from validation.bootstrap import DEFAULT_SAMPLES, stability
 from validation.criteria import information_criteria
 from validation.crossval import DEFAULT_FOLDS, cross_validate
-from validation.market import ChainUnavailable, load_market, parse_expiry
+from validation.density import implied_density
+from validation.market import ChainUnavailable, days_to, load_market, load_rows, parse_expiry
+from validation.parity import implied_forward
+from validation.recovery import parameter_recovery
 from validation.report import headline
+from validation.residuals import residual_diagnostics
+from validation.smile import smile_degree_cv
+from validation.term import cross_expiry
 
 validation_api = Blueprint("validation", __name__)
 
@@ -54,6 +72,26 @@ def request_market(symbol):
     return {"symbol": symbol, "expiry": expiry, "spot": spot, "days": days, "rate": rate, "div": div}, m, rows
 
 
+def next_expiry_check(meta, xs):
+    """Cross-expiry test on the `nextExpiry` chain, or a note why it could not run."""
+    expiry = request.args.get("nextExpiry", "")
+    if not expiry:
+        return None
+    try:
+        days = days_to(parse_expiry(expiry))
+    except ValueError:
+        raise ApiError(400, "nextExpiry must be DD-Mon-YYYY") from None
+    if days <= meta["days"]:
+        raise ApiError(400, "nextExpiry must be after expiry")
+    try:
+        _spot, rows = load_rows(meta["symbol"], expiry)
+        # Same spot as the calibration so only the expiry differs.
+        test = prepare(select_quotes(rows, meta["spot"]), meta["spot"], days / 365, meta["rate"], meta["div"])
+    except (ChainUnavailable, ValueError) as exc:
+        return {"expiry": expiry, "days": days, "error": str(exc)}
+    return {"expiry": expiry, "days": days, **cross_expiry(xs, test)}
+
+
 def int_arg(name, default, low, high):
     try:
         return int(_num(name, default, low=low, high=high))
@@ -65,10 +103,11 @@ def int_arg(name, default, low, high):
 def validation_report(symbol):
     started = time.perf_counter()
     folds = int_arg("folds", DEFAULT_FOLDS, 2, 20)
-    meta, m, _rows = request_market(symbol.upper())
+    meta, m, rows = request_market(symbol.upper())
     xs = fit_all(m)
     cv = cross_validate(m, folds, full=xs)
     criteria = information_criteria({name: m.iv_error(m.prices(name, xs[name])) for name in MODEL_NAMES}, N_PARAMS)
+    smile = smile_degree_cv(m)
     return jsonify({
         **meta,
         "quotes": m.quotes(),
@@ -76,5 +115,27 @@ def validation_report(symbol):
         "crossValidation": cv,
         "criteria": criteria,
         "headline": headline(cv, criteria),
+        "crossExpiry": next_expiry_check(meta, xs),
+        "smileDegree": smile,
+        "density": implied_density(m, smile["chosenDegree"]),
+        "residuals": residual_diagnostics(m, xs),
+        "arbitrage": static_arbitrage(rows, m.S, m.T, m.r, m.q),
+        "parity": implied_forward(rows, m.S, m.T, m.r, m.q),
+        "elapsedMs": round((time.perf_counter() - started) * 1000, 1),
+    })
+
+
+@validation_api.get("/api/validation/<symbol>/stability")
+def stability_report(symbol):
+    started = time.perf_counter()
+    samples = int_arg("samples", DEFAULT_SAMPLES, 5, 60)
+    meta, m, _rows = request_market(symbol.upper())
+    xs = fit_all(m)
+    result, _draws = stability(m, xs, samples)
+    return jsonify({
+        **meta,
+        "quotes": len(m),
+        **result,
+        "recovery": parameter_recovery(m, xs),
         "elapsedMs": round((time.perf_counter() - started) * 1000, 1),
     })
