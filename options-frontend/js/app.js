@@ -557,8 +557,16 @@ function fillResultCards(bs, gk, crr, mc, iv, sigmaUsed, type){
     ['Vomma (vega per 1% IV)', gk.vomma/10000, 5],
     ['Charm (Δ change per day)', (isCall? gk.callCharm : gk.putCharm)/365, 5],
   ];
-  document.getElementById('greeksTable').querySelector('tbody').innerHTML =
-    rows.map(r=>`<tr><td>${r[0]}</td><td>${fmtN(r[1],r[2])}</td></tr>`).join('');
+  // A second column scales each Greek to one lot of this symbol: what a position actually carries
+  // (e.g. delta 0.56 x 25 = long 14 units of the underlying; vega in rupees per lot).
+  const ref = companiesRef.find(c=>c.symbol===currentSymbol);
+  const lot = ref && ref.lotSize > 1 ? ref.lotSize : 0;
+  const table = document.getElementById('greeksTable');
+  const head = table.tHead || table.createTHead();
+  head.innerHTML = lot ? `<tr><th></th><th>Per unit</th><th title="Per lot of ${lot}: the exposure of one contract">Per lot (${lot})</th></tr>` : '';
+  const perLot = (v, dec)=> v==null || isNaN(v) ? '—' : fmtN(v*lot, Math.max(dec-2, 2));
+  table.querySelector('tbody').innerHTML =
+    rows.map(r=>`<tr><td>${r[0]}</td><td>${fmtN(r[1],r[2])}</td>${lot ? `<td>${perLot(r[1], r[2])}</td>` : ''}</tr>`).join('');
 
   document.getElementById('crrTag').textContent = isCall ? 'CALL' : 'PUT';
   document.getElementById('crrEuro').textContent = fmt(crr.european);
