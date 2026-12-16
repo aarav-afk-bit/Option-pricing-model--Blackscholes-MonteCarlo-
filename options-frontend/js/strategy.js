@@ -88,6 +88,15 @@ const StrategyMath = (function(){
     }, { delta:0, gamma:0, thetaPerDay:0, vegaPer1:0 });
   }
 
+  /* Net Greeks of the position at each underlying price in `xs`, with T years left:
+     how the position's risk changes as the price moves (a "Greeks profile"). */
+  function greeksProfile(legs, xs, T, r, q){
+    return xs.map(S=>({ S, ...netGreeks(legs, S, T, r, q) }));
+  }
+
+  /* Days of life left after `elapsed` days pass, never below one day (Greeks are undefined at expiry). */
+  const daysLeft = (days, elapsed)=> Math.max(1, Math.round(days) - Math.round(elapsed));
+
   /* Ready-made strategies around the at-the-money strike; `step` is the chain's strike spacing. */
   const PRESETS = {
     longStraddle:  { name:'Long straddle',    view:'Big move either way',     legs:(k, s)=>[['buy','call',k], ['buy','put',k]] },
@@ -98,7 +107,7 @@ const StrategyMath = (function(){
     ironCondor:    { name:'Iron condor',      view:'Stays in a range',        legs:(k, s)=>[['sell','put',k - 2*s], ['buy','put',k - 4*s], ['sell','call',k + 2*s], ['buy','call',k + 4*s]] },
   };
 
-  return { netPremium, pnlAtExpiry, pnlToday, analyse, probabilityOfProfit, netGreeks, PRESETS };
+  return { netPremium, pnlAtExpiry, pnlToday, analyse, probabilityOfProfit, netGreeks, greeksProfile, daysLeft, PRESETS };
 })();
 
 /* ---------- Page wiring ---------- */
@@ -109,6 +118,8 @@ if(typeof document !== 'undefined') (function(){
   const esc = (s)=> String(s).replace(/[&<>"]/g, (c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   let legs = [];
   let chart = null;
+  let chartMode = 'pnl';     // 'pnl' or 'greeks'
+
 
   function context(){
     const legsForExpiry = currentChain && currentChain.chain && currentChain.chain[$('expirySelect').value];
@@ -206,15 +217,66 @@ if(typeof document !== 'undefined') (function(){
     drawChart(ctx, a);
   }
 
-  function drawChart(ctx, a){
-    if(!window.Chart) return;
-    const T = ctx.days / 365, L = ctx.lot;
-    // Zoom to the strikes (plus a margin) and round the ends to whole strike steps.
+  /* Zoom to the strikes (plus a margin) and round the ends to whole strike steps. */
+  function priceAxis(ctx, a){
     const kMin = Math.min(ctx.S, ...a.strikes), kMax = Math.max(ctx.S, ...a.strikes);
     const pad = Math.max(kMax - kMin, ctx.S * 0.04);
     const snap = ctx.step * Math.max(1, Math.round(pad / ctx.step / 4));
     const lo = Math.floor((kMin - pad) / snap) * snap, hi = Math.ceil((kMax + pad) / snap) * snap;
-    const xs = Array.from({ length:121 }, (_, i)=> lo + (hi - lo) * i / 120);
+    return { lo, hi, xs: Array.from({ length:121 }, (_, i)=> lo + (hi - lo) * i / 120) };
+  }
+
+  /* Net delta and gamma (left axis, per lot: delta in units of the underlying) and theta per day
+     (right axis, rupees) across prices, on the slider's date. */
+  function drawGreeks(ctx, a, elapsed){
+    const T = StrategyMath.daysLeft(ctx.days, elapsed) / 365, L = ctx.lot;
+    const { lo, hi, xs } = priceAxis(ctx, a);
+    const prof = StrategyMath.greeksProfile(legs, xs, T, ctx.r, ctx.q);
+    const gammaScale = ctx.S * 0.01;     // gamma per 1% move: how much delta changes if the price moves 1%
+    if(chart) chart.destroy();
+    const tick = { color:'#5c5d54', font:{ family:'JetBrains Mono', size:9.5 } };
+    const title = (text)=> ({ display:true, text, color:'#7d7e72', font:{ family:'JetBrains Mono', size:9.5 } });
+    chart = new Chart($('stratChart').getContext('2d'), {
+      type:'line',
+      data:{ datasets:[
+        { label:'Delta', data:prof.map(p=>({ x:p.S, y:p.delta * L })), borderColor:'#ffb020', borderWidth:2, pointRadius:0, yAxisID:'y' },
+        { label:'Gamma (Δ change per 1% move)', data:prof.map(p=>({ x:p.S, y:p.gamma * gammaScale * L })), borderColor:'#c792ea', borderWidth:1.5, pointRadius:0, yAxisID:'y' },
+        { label:'Theta / day', data:prof.map(p=>({ x:p.S, y:p.thetaPerDay * L })), borderColor:'#7fd4ff', borderWidth:1.5, borderDash:[5,4], pointRadius:0, yAxisID:'y1' },
+        { label:'Spot', data:[{ x:ctx.S, y:Math.min(0, ...prof.map(p=>p.delta * L)) }, { x:ctx.S, y:Math.max(0, ...prof.map(p=>p.delta * L)) }],
+          borderColor:'rgba(155,156,143,0.6)', borderWidth:1, borderDash:[2,3], pointRadius:0, yAxisID:'y' },
+      ] },
+      options:{
+        responsive:true, maintainAspectRatio:false, animation:false, interaction:{ mode:'index', intersect:false },
+        plugins:{ legend:{ labels:{ color:'#9b9c8f', font:{ family:'JetBrains Mono', size:10 }, boxWidth:12, filter:(i)=> i.text !== 'Spot' } },
+          tooltip:{ filter:(i)=> i.dataset.label !== 'Spot', callbacks:{ title:(it)=> it.length ? `Underlying ${Math.round(it[0].parsed.x).toLocaleString('en-IN')}` : '',
+            label:(c)=> c.dataset.yAxisID === 'y1' ? `${c.dataset.label}: ${rupees(c.parsed.y)}` : `${c.dataset.label}: ${c.parsed.y.toFixed(1)}` } } },
+        scales:{
+          x:{ type:'linear', min:lo, max:hi, ticks:{ ...tick, maxRotation:0, callback:(v)=> Math.round(v).toLocaleString('en-IN') }, grid:{ color:'#1d1e18' }, title:title('Underlying price') },
+          y:{ ticks:tick, grid:{ color:(c)=> c.tick.value === 0 ? '#5c5d54' : '#1d1e18' }, title:title(`Delta & gamma per ${L > 1 ? 'lot' : 'unit'} (units of the underlying)`) },
+          y1:{ position:'right', ticks:{ ...tick, callback:(v)=> rupees(v) }, grid:{ display:false }, title:title('Theta per day') },
+        },
+      },
+    });
+  }
+
+  /* The "value on" slider: days elapsed from today (0) to the day before expiry. */
+  function syncSlider(ctx){
+    const slider = $('stratDay'), max = Math.max(0, Math.round(ctx.days) - 1);
+    slider.max = String(max);
+    if(Number(slider.value) > max) slider.value = String(max);
+    slider.disabled = max === 0;
+    const elapsed = Number(slider.value);
+    const when = new Date(Date.now() + elapsed * 86400000).toLocaleDateString('en-IN', { day:'numeric', month:'short' });
+    $('stratDayLabel').textContent = elapsed === 0 ? 'today' : `in ${elapsed} day${elapsed === 1 ? '' : 's'} (${when}, ${StrategyMath.daysLeft(ctx.days, elapsed)} left)`;
+    return elapsed;
+  }
+
+  function drawChart(ctx, a){
+    if(!window.Chart) return;
+    const elapsed = syncSlider(ctx);
+    if(chartMode === 'greeks'){ drawGreeks(ctx, a, elapsed); return; }
+    const T = StrategyMath.daysLeft(ctx.days, elapsed) / 365, L = ctx.lot;
+    const { lo, hi, xs } = priceAxis(ctx, a);
     const expiry = xs.map(x=>({ x, y: StrategyMath.pnlAtExpiry(legs, x) * L }));
     const today = xs.map(x=>({ x, y: StrategyMath.pnlToday(legs, x, T, ctx.r, ctx.q) * L }));
     if(chart) chart.destroy();
@@ -224,7 +286,7 @@ if(typeof document !== 'undefined') (function(){
       data:{ datasets:[
         { label:'At expiry', data:expiry, borderColor:'#ffb020', borderWidth:2.5, pointRadius:0,
           fill:{ target:'origin', above:'rgba(61,220,132,0.12)', below:'rgba(255,92,92,0.12)' } },
-        { label:'Today', data:today, borderColor:'#7fd4ff', borderWidth:1.5, borderDash:[5,4], pointRadius:0 },
+        { label:elapsed === 0 ? 'Today' : `In ${elapsed} day${elapsed === 1 ? '' : 's'}`, data:today, borderColor:'#7fd4ff', borderWidth:1.5, borderDash:[5,4], pointRadius:0 },
         { label:'Spot', data:[{ x:ctx.S, y:Math.min(...expiry.map(p=>p.y)) }, { x:ctx.S, y:Math.max(...expiry.map(p=>p.y)) }],
           borderColor:'rgba(155,156,143,0.6)', borderWidth:1, borderDash:[2,3], pointRadius:0 },
       ]},
@@ -251,6 +313,15 @@ if(typeof document !== 'undefined') (function(){
     applyPreset(b.dataset.preset);
   });
   $('stratAdd').addEventListener('click', addLeg);
+  $('stratDay').addEventListener('input', ()=>{ const ctx = context(); if(ctx && legs.length) drawChart(ctx, StrategyMath.analyse(legs)); });
+  $('stratMode').addEventListener('click', (e)=>{
+    const b = e.target.closest('[data-mode]');
+    if(!b) return;
+    chartMode = b.dataset.mode;
+    document.querySelectorAll('#stratMode [data-mode]').forEach(x=> x.classList.toggle('active', x === b));
+    const ctx = context();
+    if(ctx && legs.length) drawChart(ctx, StrategyMath.analyse(legs));
+  });
   $('stratLegs').addEventListener('change', (e)=>{
     const tr = e.target.closest('tr[data-i]');
     if(!tr) return;

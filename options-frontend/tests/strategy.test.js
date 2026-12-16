@@ -84,3 +84,20 @@ test('every preset builds legs at chain strikes around the money', () => {
     assert.ok(legs.every(([side, type, k])=> ['buy', 'sell'].includes(side) && ['call', 'put'].includes(type) && k >= 80 && k <= 120), id);
   }
 });
+
+test('Greeks profile: a long straddle is short delta below the strike, long above, gamma peaks at it', () => {
+  const legs = [leg('buy', 'call', 100, 5), leg('buy', 'put', 100, 5)];
+  const prof = M.greeksProfile(legs, [80, 100, 120], 30 / 365, 0.05, 0);
+  assert.ok(prof[0].delta < -0.5 && prof[2].delta > 0.5);
+  assert.ok(Math.abs(prof[1].delta) < 0.2);
+  assert.ok(prof[1].gamma > prof[0].gamma && prof[1].gamma > prof[2].gamma);
+  assert.ok(prof[1].thetaPerDay < 0);                 // at the strike, time decay costs the holder
+  close(prof[1].delta, M.netGreeks(legs, 100, 30 / 365, 0.05, 0).delta);
+});
+
+test('days left after time passes never reaches zero', () => {
+  assert.equal(M.daysLeft(30, 0), 30);
+  assert.equal(M.daysLeft(30, 12), 18);
+  assert.equal(M.daysLeft(30, 30), 1);
+  assert.equal(M.daysLeft(2.4, 5), 1);
+});
