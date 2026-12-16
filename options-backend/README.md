@@ -76,6 +76,12 @@ The v3 API returns one expiry per request. The old `option-chain-indices` /
 `option-chain-equities` endpoints were retired by NSE in 2025 (they now return
 `{}`) and are only used as a fallback.
 
+Every request is logged with its duration (`request_log.py`): one line such
+as `GET /api/analyze/NIFTY?strike=24500&... 200 412 ms`, at WARNING once it
+takes `REQUEST_LOG_SLOW_MS` (default 3000), so slow NSE calls stand out in
+Render's logs; responses carry a `Server-Timing: app;dur=<ms>` header.
+Health checks are only logged when they fail.
+
 Responses are cached in-memory for 5 seconds (configurable) so rapid UI
 interaction doesn't hammer NSE, and the session auto-refreshes if a request
 fails or every 4 minutes.

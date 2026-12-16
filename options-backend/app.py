@@ -27,6 +27,7 @@ from flask import Flask, jsonify, request
 from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
+from request_log import init_request_log
 import config
 from liquidity import liquidity_summary
 from mc_routes import mc_api
@@ -73,6 +74,7 @@ IST = ZoneInfo("Asia/Kolkata")
 
 app.register_blueprint(mc_api)  # Monte Carlo Lab: /api/montecarlo
 app.register_blueprint(analytics_api)  # /api/term-structure
+init_request_log(app)   # one timed log line per request, plus a Server-Timing header
 
 
 # ------------------------------------------------------------------
