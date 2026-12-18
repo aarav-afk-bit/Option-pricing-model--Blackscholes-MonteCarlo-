@@ -377,6 +377,7 @@
       <div class="chart-card"><div class="card-head"><h3>Monte Carlo Terminal Price Distribution</h3></div><div class="chart-body"><canvas id="chartMC"></canvas></div></div>
       <div class="chart-card"><div class="card-head"><h3>Implied Volatility Smile</h3><span class="tag" id="smileTag">NSE IV by strike</span></div><div class="chart-body"><canvas id="chartSmile"></canvas></div></div>
       <div class="chart-card" id="termCard"><div class="card-head"><h3>Volatility Term Structure</h3><span class="tag" id="termTag">ATM IV by expiry</span></div><div class="chart-body"><canvas id="chartTerm"></canvas></div><div class="term-foot" id="termFoot">Pick a symbol to compare implied volatility across expiries.</div><script src="js/term-structure.js" defer></script></div>
+      <div class="chart-card" id="surfaceCard"><link rel="stylesheet" href="css/vol-surface.css"><div class="card-head"><h3>Volatility Surface</h3><span class="tag">IV by strike and expiry</span></div><div id="surfaceBody"><div class="surf-empty">Pick a symbol to see implied volatility across strikes and expiries.</div></div><script src="js/vol-surface.js" defer></script></div>
     </div>
 
     <section class="card strat-card" id="strategyBuilder">
