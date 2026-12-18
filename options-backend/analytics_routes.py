@@ -2,6 +2,7 @@
 Market-wide analytics that look across several expiries.
 
   GET /api/term-structure/<symbol>?max=6
+  GET /api/vol-surface/<symbol>?max=4
 
 At-the-money implied volatility for each of the next `max` expiries (the
 "term structure"). An upward slope means the market expects calmer
@@ -102,3 +103,70 @@ def term_structure(symbol):
     else:
         shape = "flat"
     return jsonify({"symbol": symbol, "spot": spot, "points": points, "shape": shape, "skipped": skipped})
+
+
+# ------------------------------------------------------------------
+# Volatility surface
+# ------------------------------------------------------------------
+MONEYNESS = [0.90, 0.925, 0.95, 0.975, 1.0, 1.025, 1.05, 1.075, 1.10]   # strike / spot
+MAX_SURFACE_EXPIRIES = 6
+
+
+def smile_points(rows, spot):
+    """(strike, IV %) of each strike's out-of-the-money leg (puts below spot, calls at or above),
+    falling back to the other leg when that one has no IV. Sorted by strike."""
+    points = []
+    for row in rows:
+        k = float(row["strikePrice"])
+        first, second = ("CE", "PE") if k >= spot else ("PE", "CE")
+        iv = _leg_iv(row, first) or _leg_iv(row, second)
+        if iv is not None:
+            points.append((k, iv))
+    return sorted(points)
+
+
+def iv_at(points, strike):
+    """IV (%) at `strike`, linear between the quoted strikes; None outside them (no extrapolation)."""
+    for (k1, v1), (k2, v2) in zip(points, points[1:], strict=False):   # consecutive pairs
+        if k1 <= strike <= k2:
+            return v1 if k2 == k1 else v1 + (v2 - v1) * (strike - k1) / (k2 - k1)
+    return None
+
+
+@analytics_api.get("/api/vol-surface/<symbol>")
+def vol_surface(symbol):
+    """
+    Implied volatility by moneyness (strike / spot, 90%-110%) and expiry for the next few
+    expiries: the whole volatility surface at a glance - skew across each row, term
+    structure down each column. Cells outside an expiry's quoted strikes are null.
+    """
+    symbol = symbol.upper()
+    try:
+        limit = min(max(int(request.args.get("max", 4)), 1), MAX_SURFACE_EXPIRIES)
+    except ValueError:
+        return jsonify({"error": "max must be a whole number"}), 400
+    try:
+        expiries = nse_client.get_expiries(symbol)[:limit]
+    except RuntimeError as exc:
+        return jsonify({"error": f"could not fetch live NSE data: {exc}"}), 502
+    if not expiries:
+        return jsonify({"error": f"NSE lists no option expiries for {symbol}"}), 404
+
+    rows_out, spot, skipped = [], None, []
+    for expiry in expiries:
+        try:
+            raw = nse_client.get_option_chain(symbol, expiry=expiry)
+        except RuntimeError:
+            skipped.append(expiry)
+            continue
+        records = raw.get("records", {})
+        spot = records.get("underlyingValue") or spot
+        rows = [r for r in records.get("data", []) if r.get("expiryDate") == expiry]
+        points = smile_points(rows, spot) if spot else []
+        if len(points) < 2:
+            skipped.append(expiry)
+            continue
+        ivs = [iv_at(points, spot * m) for m in MONEYNESS]
+        rows_out.append({"expiry": expiry, "days": _days_to(expiry),
+                         "ivs": [round(v, 2) if v is not None else None for v in ivs]})
+    return jsonify({"symbol": symbol, "spot": spot, "moneyness": MONEYNESS, "rows": rows_out, "skipped": skipped})

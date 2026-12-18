@@ -1,0 +1,11 @@
+/* ---------- Volatility surface ---------- */
+.surf-empty{ text-align:center; color:var(--text-faint); font-size:11.5px; padding:16px 14px; }
+.surf-wrap{ overflow-x:auto; padding:10px 12px 0; }
+.surf-table{ width:100%; border-collapse:collapse; font-family:var(--mono); font-size:10.5px; }
+.surf-table th{ font-weight:600; font-size:9.5px; color:var(--text-faint); padding:4px 5px; text-align:right; white-space:nowrap; }
+.surf-table th:first-child{ text-align:left; }
+.surf-table th.atm{ color:var(--amber); }
+.surf-table td{ text-align:right; padding:6px 5px; color:var(--text); border:1px solid var(--bg); }
+.surf-table tr.sel th{ color:var(--amber); }
+.surf-k{ color:var(--text-faint); font-weight:400; }
+.surf-note{ padding:8px 12px 12px; font-size:10.5px; line-height:1.5; color:var(--text-faint); }
