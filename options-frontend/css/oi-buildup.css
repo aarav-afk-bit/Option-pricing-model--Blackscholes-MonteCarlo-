@@ -1,0 +1,15 @@
+/* ---------- OI build-up (under the option chain) ---------- */
+#oiBuildUp:empty{ display:none; }
+#oiBuildUp{ border-top:1px solid var(--border-soft); padding:10px 13px 12px; }
+.ob-head{ font-family:var(--mono); font-size:10px; color:var(--text-faint); text-transform:uppercase; letter-spacing:.05em; margin-bottom:8px; }
+.ob-grid{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.ob-col{ min-width:0; }
+.ob-title{ font-size:11px; color:var(--text); margin-bottom:4px; }
+.ob-table{ width:100%; border-collapse:collapse; font-family:var(--mono); font-size:10.5px; }
+.ob-table th{ text-align:right; font-weight:600; font-size:9.5px; color:var(--text-faint); padding:3px 5px; border-bottom:1px solid var(--border); }
+.ob-table td{ text-align:right; padding:4px 5px; border-bottom:1px solid var(--border-soft); color:var(--text-dim); white-space:nowrap; }
+.ob-table th:first-child, .ob-table td:first-child{ text-align:left; color:var(--amber); }
+.ob-table td.pos{ color:var(--green); } .ob-table td.neg{ color:var(--red); }
+.ob-empty{ font-size:11px; color:var(--text-faint); }
+.ob-note{ margin-top:8px; font-size:10.5px; line-height:1.5; color:var(--text-faint); }
+@media (max-width:720px){ .ob-grid{ grid-template-columns:minmax(0,1fr); } }
