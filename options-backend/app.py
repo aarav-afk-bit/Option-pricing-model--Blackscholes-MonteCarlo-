@@ -41,6 +41,7 @@ from pricing import (
     build_suggestion,
 )
 from validation_routes import validation_api
+from api_index import api_index
 
 app = Flask(__name__)
 
@@ -301,6 +302,7 @@ def analyze(symbol):
 
 
 app.register_blueprint(validation_api)  # Model validation: /api/validation
+app.register_blueprint(api_index)  # GET / and /api: the list of endpoints
 
 
 if __name__ == "__main__":
