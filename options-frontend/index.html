@@ -404,6 +404,19 @@
       <script src="js/strategy.js" defer></script>
     </section>
 
+    <section class="card" id="stratRisk">
+      <link rel="stylesheet" href="css/strategy-risk.css">
+      <div class="card-head"><h3>Strategy Risk</h3><span class="tag">simulated bad cases</span></div>
+      <div class="sr-controls">
+        <label>Price moves <select id="stratRiskTails">
+          <option value="normal">Bell curve (Black-Scholes)</option>
+          <option value="fat" selected>Fat tails (closer to real markets)</option>
+        </select></label>
+      </div>
+      <div id="stratRiskBody"></div>
+      <script src="js/strategy-risk.js" defer></script>
+    </section>
+
     <div class="card chain-card">
       <div class="card-head"><h3>Option Chain</h3><span class="tag" id="chainStats">select a symbol</span></div>
       <div class="chain-wrap">

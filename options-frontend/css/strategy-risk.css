@@ -1,0 +1,6 @@
+/* ---------- Strategy risk ---------- */
+.sr-controls{ display:flex; gap:10px; align-items:center; padding:10px 13px; border-bottom:1px solid var(--border-soft); font-size:11px; color:var(--text-dim); }
+.sr-controls select{ background:var(--panel2); border:1px solid var(--border); color:var(--text); font-family:var(--mono); font-size:11px; padding:5px 6px; border-radius:5px; }
+#stratRiskBody{ padding:12px 13px; }
+.sr-empty{ text-align:center; color:var(--text-faint); font-size:11.5px; padding:6px; }
+.sr-chart{ position:relative; height:200px; margin-top:10px; }
