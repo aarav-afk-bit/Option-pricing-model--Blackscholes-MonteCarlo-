@@ -373,6 +373,7 @@
       <div class="chart-card"><div class="card-head"><h3>Option Price vs. Spot Price</h3></div><div class="chart-body"><canvas id="chartVsSpot"></canvas></div></div>
       <div class="chart-card"><div class="card-head"><h3>Option Price vs. Volatility</h3></div><div class="chart-body"><canvas id="chartVsVol"></canvas></div></div>
       <div class="chart-card"><div class="card-head"><h3>Time Decay to Expiry</h3><span class="tag">spot &amp; IV held</span></div><div class="chart-body"><canvas id="chartVsTime"></canvas></div></div>
+      <div class="chart-card" id="ladderCard"><link rel="stylesheet" href="css/expiry-ladder.css"><div class="card-head"><h3>Same Strike, Other Expiries</h3><button class="ld-refresh" id="ladderRefresh" title="Read every expiry again">refresh</button></div><div id="ladderBody"><div class="ld-empty">Pick a contract to compare it across expiries.</div></div><script src="js/expiry-ladder.js" defer></script></div>
       <div class="chart-card"><div class="card-head"><h3>Delta &amp; Gamma vs. Spot</h3></div><div class="chart-body"><canvas id="chartGreeksSpot"></canvas></div></div>
       <div class="chart-card"><div class="card-head"><h3>Monte Carlo Terminal Price Distribution</h3></div><div class="chart-body"><canvas id="chartMC"></canvas></div></div>
       <div class="chart-card"><div class="card-head"><h3>Implied Volatility Smile</h3><span class="tag" id="smileTag">NSE IV by strike</span></div><div class="chart-body"><canvas id="chartSmile"></canvas></div></div>
