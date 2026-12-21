@@ -8,8 +8,9 @@ Calibrates Black-Scholes, Heston and Merton to that expiry's live chain, then
 reports for each model the in-sample error, the k-fold out-of-sample error,
 information criteria (AIC/AICc/BIC) and a verdict, plus a headline saying
 which model the evidence supports, and the smile polynomial degree chosen by
-leave-one-out cross-validation, static no-arbitrage checks on the quotes and the
-forward / dividend yield implied by put-call parity.
+leave-one-out cross-validation, static no-arbitrage checks on the quotes, the
+forward / dividend yield implied by put-call parity and the risk-neutral
+distribution implied by the cross-validated smile.
 With nextExpiry, the parameters are also
 tested on that (later) expiry's quotes. /stability recalibrates on bootstrap
 resamples of the quotes and reports how far each parameter moves (slower, so
@@ -26,6 +27,7 @@ from validation.arbitrage import static_arbitrage
 from validation.bootstrap import DEFAULT_SAMPLES, stability
 from validation.criteria import information_criteria
 from validation.crossval import DEFAULT_FOLDS, cross_validate
+from validation.density import implied_density
 from validation.market import ChainUnavailable, days_to, load_market, load_rows, parse_expiry
 from validation.parity import implied_forward
 from validation.report import headline
@@ -101,6 +103,7 @@ def validation_report(symbol):
     xs = fit_all(m)
     cv = cross_validate(m, folds, full=xs)
     criteria = information_criteria({name: m.iv_error(m.prices(name, xs[name])) for name in MODEL_NAMES}, N_PARAMS)
+    smile = smile_degree_cv(m)
     return jsonify({
         **meta,
         "quotes": m.quotes(),
@@ -109,7 +112,8 @@ def validation_report(symbol):
         "criteria": criteria,
         "headline": headline(cv, criteria),
         "crossExpiry": next_expiry_check(meta, xs),
-        "smileDegree": smile_degree_cv(m),
+        "smileDegree": smile,
+        "density": implied_density(m, smile["chosenDegree"]),
         "arbitrage": static_arbitrage(rows, m.S, m.T, m.r, m.q),
         "parity": implied_forward(rows, m.S, m.T, m.r, m.q),
         "elapsedMs": round((time.perf_counter() - started) * 1000, 1),
