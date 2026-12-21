@@ -60,13 +60,19 @@ def smile_degree_cv(m, max_degree=MAX_DEGREE):
     limit = best["looVolPts"] ** 2 + se
     chosen = next(r for r in rows if r["looVolPts"] ** 2 <= limit)
 
-    # The chosen smile on a fine strike grid across the quoted range.
+    # The chosen smile on a fine strike grid across the quoted range, and the most
+    # flexible one tried, to show what overfitting looks like.
     grid = np.linspace(m.K.min(), m.K.max(), 60)
-    curve = np.polyval(chosen["coef"][::-1], standard_moneyness(m, grid))
+    xg = standard_moneyness(m, grid)
+
+    def on_grid(row):
+        return [{"strike": round(float(k), 2), "iv": round(float(v) / 100, 6)}
+                for k, v in zip(grid, np.polyval(row["coef"][::-1], xg), strict=True)]
     return {
         "degrees": [{k: v for k, v in r.items() if k != "coef"} for r in rows],
         "bestDegree": best["degree"],
         "chosenDegree": chosen["degree"],
-        "curve": [{"strike": round(float(k), 2), "iv": round(float(v) / 100, 6)}
-                  for k, v in zip(grid, curve, strict=True)],
+        "curve": on_grid(chosen),
+        "flexibleDegree": rows[-1]["degree"],
+        "flexibleCurve": on_grid(rows[-1]),
     }

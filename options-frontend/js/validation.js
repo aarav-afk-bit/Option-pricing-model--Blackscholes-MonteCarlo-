@@ -211,6 +211,65 @@ if(typeof window !== 'undefined' && window.Validation) window.Validation.registe
   },
 });
 
+/* ---------- Smile curve: how many wiggles do the quotes support? ---------- */
+if(typeof window !== 'undefined' && window.Validation) (function(){
+  const F = ValidationFormat;
+  const charts = {};
+  const TICK = { color:'#5c5d54', font:{ family:'JetBrains Mono', size:9.5 } };
+  const GRID = { color:'#1d1e18' };
+  const LEGEND = { labels:{ color:'#9b9c8f', font:{ family:'JetBrains Mono', size:10 }, boxWidth:12 } };
+  const title = (text)=> ({ display:true, text, color:'#7d7e72', font:{ family:'JetBrains Mono', size:9.5 } });
+  function draw(id, config){
+    if(!window.Chart) return;
+    if(charts[id]) charts[id].destroy();
+    charts[id] = new Chart(document.getElementById(id).getContext('2d'), config);
+  }
+
+  window.Validation.register({
+    id:'smile', title:'Smile curve',
+    render(data, box){
+      const sd = data.smileDegree;
+      if(!sd){ box.innerHTML = ''; return; }
+      const train = sd.degrees.map(d=>({ x:d.degree, y:d.trainVolPts })), loo = sd.degrees.map(d=>({ x:d.degree, y:d.looVolPts }));
+      const best = sd.degrees.find(d=> d.degree === sd.bestDegree);
+      const flex = sd.degrees[sd.degrees.length-1];
+      box.innerHTML = `<h4>Smile curve · degree ${sd.chosenDegree} chosen by leave-one-out cross-validation</h4>
+        <div class="val-two">
+          <div><div class="val-chart-title">Error vs curve flexibility</div><div class="val-chart-body"><canvas id="valSmileCv"></canvas></div></div>
+          <div><div class="val-chart-title">Market smile, chosen curve and most flexible curve</div><div class="val-chart-body"><canvas id="valSmileCurve"></canvas></div></div>
+        </div>
+        <p>A polynomial through the implied vols, from flat (degree 0) to very bendy (degree ${flex.degree}). The fit to the quotes
+          always improves with flexibility (${F.pts(train[0].y)} → ${F.pts(flex.trainVolPts)}), but the error on a quote left out of the fit
+          ${flex.looVolPts > best.looVolPts ? `bottoms out at degree ${best.degree} (${F.pts(best.looVolPts)}) and turns back up (${F.pts(flex.looVolPts)} at degree ${flex.degree})` : 'stops improving'}:
+          past that point the extra wiggles follow noise. Degree ${sd.chosenDegree} is the simplest curve within one standard error of the best.</p>`;
+      draw('valSmileCv', {
+        type:'line',
+        data:{ datasets:[
+          { label:'Fit to the quotes (training)', data:train, borderColor:'#9b9c8f', backgroundColor:'#9b9c8f', borderWidth:1.5, pointRadius:3 },
+          { label:'Left-out quote (cross-validated)', data:loo, borderColor:'#ffb020', backgroundColor:'#ffb020', borderWidth:2,
+            pointRadius:(c)=> c.raw && c.raw.x === sd.chosenDegree ? 7 : 3, pointStyle:(c)=> c.raw && c.raw.x === sd.chosenDegree ? 'star' : 'circle' },
+        ] },
+        options:{ responsive:true, maintainAspectRatio:false, animation:false,
+          plugins:{ legend:LEGEND, tooltip:{ callbacks:{ title:(it)=> it.length ? `Degree ${it[0].parsed.x}` : '', label:(c)=> `${c.dataset.label}: ${c.parsed.y.toFixed(3)} vol pts` } } },
+          scales:{ x:{ type:'linear', ticks:{ ...TICK, stepSize:1 }, grid:GRID, title:title('Polynomial degree (flexibility)') },
+                   y:{ beginAtZero:true, ticks:{ ...TICK }, grid:GRID, title:title('RMS error, vol pts') } } },
+      });
+      draw('valSmileCurve', {
+        type:'line',
+        data:{ datasets:[
+          { label:'Market', type:'scatter', data:data.quotes.map(q=>({ x:q.strike, y:q.iv*100 })), backgroundColor:'#eae7dc', pointRadius:3 },
+          { label:`Chosen (degree ${sd.chosenDegree})`, data:sd.curve.map(p=>({ x:p.strike, y:p.iv*100 })), borderColor:'#3ddc84', borderWidth:2, pointRadius:0 },
+          { label:`Most flexible (degree ${sd.flexibleDegree})`, data:sd.flexibleCurve.map(p=>({ x:p.strike, y:p.iv*100 })), borderColor:'#ff5c5c', borderDash:[4,3], borderWidth:1.5, pointRadius:0 },
+        ] },
+        options:{ responsive:true, maintainAspectRatio:false, animation:false, interaction:{ mode:'nearest', intersect:false },
+          plugins:{ legend:LEGEND, tooltip:{ callbacks:{ title:(it)=> it.length ? `Strike ${it[0].parsed.x.toLocaleString('en-IN')}` : '', label:(c)=> `${c.dataset.label}: ${c.parsed.y.toFixed(2)}%` } } },
+          scales:{ x:{ type:'linear', ticks:{ ...TICK, maxRotation:0, callback:(v)=> Number(v).toLocaleString('en-IN') }, grid:GRID },
+                   y:{ ticks:{ ...TICK, callback:(v)=> v+'%' }, grid:GRID, title:title('Implied volatility') } } },
+      });
+    },
+  });
+})();
+
 /* ---------- Parameter stability: bootstrap the calibration ---------- */
 if(typeof window !== 'undefined' && window.Validation) (function(){
   const F = ValidationFormat;
