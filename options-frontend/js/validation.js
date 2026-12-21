@@ -187,6 +187,32 @@ if(typeof document !== 'undefined' && document.getElementById('validation')) (fu
   window.Validation = { run, register, last:()=> lastData, F };
 })();
 
+/* ---------- Data check: static no-arbitrage rules on the quotes ---------- */
+if(typeof window !== 'undefined' && window.Validation) window.Validation.register({
+  id:'arbitrage', title:'Quote check',
+  render(data, box){
+    const F = ValidationFormat, a = data.arbitrage;
+    if(!a){ box.innerHTML = ''; return; }
+    const KIND = { bound:'outside price bounds', monotonic:'wrong order', slope:'spread too steep', butterfly:'negative butterfly' };
+    if(a.clean){
+      box.innerHTML = `<h4>Quote check · ${a.checks} no-arbitrage checks on ${a.legs} quotes</h4>
+        <div class="val-ok">✓ All quotes are consistent with each other (allowing for bid-ask spreads).</div>`;
+      return;
+    }
+    const shown = a.violations.slice(0, 6);
+    box.innerHTML = `<h4>Quote check · ${a.violations.length} of ${a.checks} no-arbitrage checks fail on ${a.legs} quotes</h4>
+      <table class="val-table val-small"><tr><th>Problem</th><th>Strikes</th><th title="By how much, beyond the bid-ask spread">Size</th></tr>
+        ${shown.map(v=>`<tr><td>${F.esc(v.message)}</td><td>${v.strikes.map(k=>k.toLocaleString('en-IN')).join(' / ')}</td>
+          <td>₹${v.sizeRupees.toFixed(2)} <span class="val-k">${F.esc(KIND[v.type] || v.type)}</span></td></tr>`).join('')}
+      </table>
+      ${a.violations.length > shown.length ? `<p>…and ${a.violations.length - shown.length} more.</p>` : ''}
+      <p>Option prices across strikes must obey simple rules whatever the model — e.g. a higher-strike call can never cost more.
+        These quotes break them by more than their bid-ask spread, so they are probably stale or illiquid.
+        A flexible model will bend itself to fit them: that is overfitting to bad data. Strikes involved:
+        ${a.flaggedStrikes.slice(0, 12).map(k=>k.toLocaleString('en-IN')).join(', ')}${a.flaggedStrikes.length > 12 ? '…' : ''}.</p>`;
+  },
+});
+
 /* ---------- Out-of-time: parameters fitted to this expiry, tested on the next ---------- */
 if(typeof window !== 'undefined' && window.Validation) window.Validation.register({
   id:'nextExpiry', title:'Next-expiry test',
