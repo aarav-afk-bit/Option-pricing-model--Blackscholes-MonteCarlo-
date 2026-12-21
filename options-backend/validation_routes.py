@@ -7,7 +7,8 @@ Model validation API: does the calibration describe the market, or memorise it?
 Calibrates Black-Scholes, Heston and Merton to that expiry's live chain, then
 reports for each model the in-sample error, the k-fold out-of-sample error,
 information criteria (AIC/AICc/BIC) and a verdict, plus a headline saying
-which model the evidence supports. With nextExpiry, the parameters are also
+which model the evidence supports, and the smile polynomial degree chosen by
+leave-one-out cross-validation. With nextExpiry, the parameters are also
 tested on that (later) expiry's quotes. /stability recalibrates on bootstrap
 resamples of the quotes and reports how far each parameter moves (slower, so
 it is a separate call). Rate and div are percentages.
@@ -24,6 +25,7 @@ from validation.criteria import information_criteria
 from validation.crossval import DEFAULT_FOLDS, cross_validate
 from validation.market import ChainUnavailable, days_to, load_market, load_rows, parse_expiry
 from validation.report import headline
+from validation.smile import smile_degree_cv
 from validation.term import cross_expiry
 
 validation_api = Blueprint("validation", __name__)
@@ -103,6 +105,7 @@ def validation_report(symbol):
         "criteria": criteria,
         "headline": headline(cv, criteria),
         "crossExpiry": next_expiry_check(meta, xs),
+        "smileDegree": smile_degree_cv(m),
         "elapsedMs": round((time.perf_counter() - started) * 1000, 1),
     })
 
