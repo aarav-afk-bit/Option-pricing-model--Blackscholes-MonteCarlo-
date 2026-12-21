@@ -61,7 +61,15 @@ const ValidationFormat = (function(){
       })));
   }
 
-  return { NAMES, ORDER, pts, pct, esc, verdictClass, paramsText, modelRows, paramValue, stabilityRows, STATUS_CLASS };
+  /* The expiry after `current` in a list of DD-Mon-YYYY strings (sorted by date here, whatever their order). */
+  function nextExpiry(expiries, current){
+    const time = (e)=> Date.parse(e.replace(/-/g, ' '));
+    const t0 = time(current);
+    const later = expiries.filter(e=> /^\d{2}-[A-Za-z]{3}-\d{4}$/.test(e) && time(e) > t0).sort((a, b)=> time(a) - time(b));
+    return later[0] || null;
+  }
+
+  return { NAMES, ORDER, pts, pct, esc, verdictClass, paramsText, modelRows, paramValue, stabilityRows, STATUS_CLASS, nextExpiry };
 })();
 
 if(typeof document !== 'undefined' && document.getElementById('validation')) (function(){
@@ -148,6 +156,8 @@ if(typeof document !== 'undefined' && document.getElementById('validation')) (fu
     }
     const id = ++runId;
     const qs = new URLSearchParams({ expiry, rate:$('pRate').value || 6.5, div:$('pDiv').value || 0, folds:$('valFolds').value });
+    const next = F.nextExpiry(Array.from($('expirySelect').options, o=> o.value), expiry);
+    if(next) qs.set('nextExpiry', next);
     $('valRun').disabled = true;
     $('valRun').classList.add('loading');
     status.className = 'mc-status';
@@ -176,6 +186,30 @@ if(typeof document !== 'undefined' && document.getElementById('validation')) (fu
   $('valRun').addEventListener('click', run);
   window.Validation = { run, register, last:()=> lastData, F };
 })();
+
+/* ---------- Out-of-time: parameters fitted to this expiry, tested on the next ---------- */
+if(typeof window !== 'undefined' && window.Validation) window.Validation.register({
+  id:'nextExpiry', title:'Next-expiry test',
+  render(data, box){
+    const F = ValidationFormat, cx = data.crossExpiry;
+    if(!cx){ box.innerHTML = ''; return; }
+    if(cx.error){
+      box.innerHTML = `<h4>Next-expiry test · ${F.esc(cx.expiry)}</h4><p>Could not run: ${F.esc(cx.error)}</p>`;
+      return;
+    }
+    const rows = F.ORDER.filter(id=> cx.models[id]).map(id=>{
+      const m = cx.models[id];
+      return `<tr class="${cx.bestTransfer===id ? 'preferred' : ''}"><td>${F.esc(F.NAMES[id])}${cx.bestTransfer===id ? ' <span class="val-star">★</span>' : ''}</td>
+        <td><strong>${F.pts(m.transferVolPts)}</strong></td><td>${F.pts(m.refitVolPts)}</td><td>+${F.pts(Math.max(m.penaltyVolPts, 0))}</td></tr>`;
+    }).join('');
+    const best = F.NAMES[cx.bestTransfer];
+    box.innerHTML = `<h4>Next-expiry test · fitted to ${F.esc(data.expiry)}, tested on ${F.esc(cx.expiry)} (${cx.days} days, ${cx.quotes} quotes)</h4>
+      <table class="val-table val-small"><tr><th>Model</th><th title="Error on the next expiry using today's fitted parameters unchanged">With these parameters</th>
+        <th title="Error if the model were refitted to the next expiry">Refitted</th><th title="What was lost by not refitting">Penalty</th></tr>${rows}</table>
+      <p>A whole expiry the models never saw. ${F.esc(best)} carries over best: its parameters describe something lasting about the
+        market rather than one day's smile. A large penalty means the parameters were tailored to ${F.esc(data.expiry)} alone.</p>`;
+  },
+});
 
 /* ---------- Parameter stability: bootstrap the calibration ---------- */
 if(typeof window !== 'undefined' && window.Validation) (function(){
