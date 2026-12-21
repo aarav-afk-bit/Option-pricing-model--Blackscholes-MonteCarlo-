@@ -77,7 +77,15 @@ const ValidationFormat = (function(){
     return `A ${move} by expiry: ${pct(t.market)} — ${how} Black-Scholes assumes (${pct(t.blackScholes)}).`;
   }
 
-  return { NAMES, ORDER, pts, pct, esc, verdictClass, paramsText, modelRows, paramValue, stabilityRows, STATUS_CLASS, nextExpiry, tailSentence };
+  /* Bias-variance reading from the two checks: pattern of in-sample misses + out-of-sample verdict. */
+  function fitReading(verdict, pattern){
+    if(pattern === 'systematic' && verdict !== 'generalises') return { cls:'bad', text:'misses the shape and overfits the rest' };
+    if(pattern === 'systematic') return { cls:'warn', text:'underfits — misses the smile\'s shape' };
+    if(verdict === 'generalises') return { cls:'ok', text:'right complexity' };
+    return { cls:verdict === 'overfits' ? 'bad' : 'warn', text:'overfits — follows the noise' };
+  }
+
+  return { NAMES, ORDER, pts, pct, esc, verdictClass, paramsText, modelRows, paramValue, stabilityRows, STATUS_CLASS, nextExpiry, tailSentence, fitReading };
 })();
 
 if(typeof document !== 'undefined' && document.getElementById('validation')) (function(){
@@ -194,6 +202,31 @@ if(typeof document !== 'undefined' && document.getElementById('validation')) (fu
   $('valRun').addEventListener('click', run);
   window.Validation = { run, register, last:()=> lastData, F };
 })();
+
+/* ---------- Underfitting: are a model's misses random or systematic? ---------- */
+if(typeof window !== 'undefined' && window.Validation) window.Validation.register({
+  id:'residuals', title:'Pattern of misses',
+  render(data, box){
+    const F = ValidationFormat, res = data.residuals;
+    if(!res){ box.innerHTML = ''; return; }
+    const signedPts = (v)=> v==null ? '—' : `${v>=0?'+':'−'}${Math.abs(v).toFixed(2)} pts`;
+    const rows = F.ORDER.filter(id=> res[id]).map(id=>{
+      const r = res[id], reading = F.fitReading(data.crossValidation.models[id].verdict, r.pattern);
+      return `<tr><td>${F.esc(F.NAMES[id])}</td>
+        <td title="Runs of same-sign misses across strikes; noise gives about the expected number">${r.runs} <span class="val-k">expected ${r.expectedRuns.toFixed(1)}</span></td>
+        <td title="Chance of this few runs if the misses were random">${r.pValue < 0.001 ? '<0.001' : r.pValue.toFixed(3)}</td>
+        <td>${signedPts(r.downsideMeanVolPts)}</td><td>${signedPts(r.upsideMeanVolPts)}</td>
+        <td><span class="val-verdict ${reading.cls}">${F.esc(reading.text)}</span></td></tr>`;
+    }).join('');
+    box.innerHTML = `<h4>Pattern of misses · underfitting vs overfitting</h4>
+      <table class="val-table val-small"><tr><th>Model</th><th>Sign runs</th><th>p-value</th><th title="Average model − market IV below the forward (puts)">Downside bias</th>
+        <th title="Average model − market IV above the forward (calls)">Upside bias</th><th>Reading</th></tr>${rows}</table>
+      <p>Overfitting shows up on unseen strikes; underfitting shows up in the shape of the misses. A model that captures the smile
+        misses at random — signs flip often. One that cannot (a flat Black-Scholes line through a smile) misses in long runs:
+        too cheap in the wings, too dear in the middle. A p-value under 0.05 means the misses are a pattern, not noise. The right
+        model has random misses <em>and</em> holds up on unseen strikes.</p>`;
+  },
+});
 
 /* ---------- Data check: static no-arbitrage rules on the quotes ---------- */
 if(typeof window !== 'undefined' && window.Validation) window.Validation.register({
