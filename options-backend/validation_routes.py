@@ -14,8 +14,9 @@ distribution implied by the cross-validated smile, plus a runs test on each
 model's misses (systematic misses = underfitting).
 With nextExpiry, the parameters are also
 tested on that (later) expiry's quotes. /stability recalibrates on bootstrap
-resamples of the quotes and reports how far each parameter moves (slower, so
-it is a separate call). Rate and div are percentages.
+resamples of the quotes and reports how far each parameter moves, and runs a
+self-test: can each model recover its own parameters from prices it generated
+plus realistic noise? (Slower, so it is a separate call.) Rate and div are percentages.
 """
 
 import time
@@ -31,6 +32,7 @@ from validation.crossval import DEFAULT_FOLDS, cross_validate
 from validation.density import implied_density
 from validation.market import ChainUnavailable, days_to, load_market, load_rows, parse_expiry
 from validation.parity import implied_forward
+from validation.recovery import parameter_recovery
 from validation.report import headline
 from validation.residuals import residual_diagnostics
 from validation.smile import smile_degree_cv
@@ -134,5 +136,6 @@ def stability_report(symbol):
         **meta,
         "quotes": len(m),
         **result,
+        "recovery": parameter_recovery(m, xs),
         "elapsedMs": round((time.perf_counter() - started) * 1000, 1),
     })

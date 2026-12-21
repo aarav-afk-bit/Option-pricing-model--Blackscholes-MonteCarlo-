@@ -97,6 +97,7 @@ def test_stability_report(client, monkeypatch):
     assert body["samples"] == 8 and body["quotes"] > 5
     h = body["models"]["heston"]
     assert h["status"] == "stable" and set(h["params"]) == {"vol0", "xi", "rho"}
+    assert set(body["recovery"]) == {"heston", "jumps"} and body["recovery"]["heston"]["recovered"]
     assert client.get(f"/api/validation/NIFTY/stability?expiry={EXPIRY}&samples=500").status_code == 400
 
 
