@@ -228,6 +228,30 @@ if(typeof window !== 'undefined' && window.Validation) window.Validation.registe
   },
 });
 
+/* ---------- Noise floor: model error vs the precision of the quotes ---------- */
+if(typeof window !== 'undefined' && window.Validation) window.Validation.register({
+  id:'noise', title:'Noise floor',
+  render(data, box){
+    const F = ValidationFormat, n = data.noise;
+    if(!n){ box.innerHTML = ''; return; }
+    const CLS = { 'inside the spread':'warn', 'at the noise floor':'ok', 'above the noise floor':'bad' };
+    const rows = F.ORDER.filter(id=> n.models[id]).map(id=>{
+      const r = n.models[id];
+      return `<tr><td>${F.esc(F.NAMES[id])}</td><td>${r.ratio.toFixed(2)}× <span class="val-k">${F.esc(r.reading)}</span></td>
+        <td>${r.outOfSampleRatio == null ? '—' : `${r.outOfSampleRatio.toFixed(2)}× <span class="val-k">${F.esc(r.outOfSampleReading)}</span>`}</td>
+        <td>${F.pct(r.insideSpreadShare, 0)}</td>
+        <td><span class="val-verdict ${CLS[r.outOfSampleReading || r.reading]}">${F.esc(r.outOfSampleReading || r.reading)}</span></td></tr>`;
+    }).join('');
+    const tight = F.ORDER.filter(id=> n.models[id] && n.models[id].reading === 'inside the spread').map(id=> F.NAMES[id]);
+    box.innerHTML = `<h4>Noise floor · the quotes are only precise to ±${F.pts(n.noiseFloorVolPts)} (half the bid-ask spread, ${n.quotesWithSpread} quotes)</h4>
+      <table class="val-table val-small"><tr><th>Model</th><th title="Fit error ÷ noise floor">Fit error vs spread</th>
+        <th title="Unseen-strike error ÷ noise floor">Unseen error vs spread</th><th title="Share of quotes the model prices inside their bid-ask spread">Inside the spread</th><th>Reading</th></tr>${rows}</table>
+      <p>Anything between the bid and the ask is an equally valid price, so no model can be judged more precisely than half the
+        spread. Errors well below it mean matching mid-prices more finely than they are known — fitting noise${tight.length ? ` (${F.esc(tight.join(', '))} in sample)` : ''};
+        errors well above it are real misfit. A model whose <em>unseen-strike</em> error is already at the noise floor cannot be improved by adding parameters.</p>`;
+  },
+});
+
 /* ---------- Data check: static no-arbitrage rules on the quotes ---------- */
 if(typeof window !== 'undefined' && window.Validation) window.Validation.register({
   id:'arbitrage', title:'Quote check',

@@ -11,7 +11,8 @@ which model the evidence supports, and the smile polynomial degree chosen by
 leave-one-out cross-validation, static no-arbitrage checks on the quotes, the
 forward / dividend yield implied by put-call parity and the risk-neutral
 distribution implied by the cross-validated smile, plus a runs test on each
-model's misses (systematic misses = underfitting).
+model's misses (systematic misses = underfitting) and each model's error
+against the bid-ask noise floor.
 With nextExpiry, the parameters are also
 tested on that (later) expiry's quotes. /stability recalibrates on bootstrap
 resamples of the quotes and reports how far each parameter moves, and runs a
@@ -31,6 +32,7 @@ from validation.criteria import information_criteria
 from validation.crossval import DEFAULT_FOLDS, cross_validate
 from validation.density import implied_density
 from validation.market import ChainUnavailable, days_to, load_market, load_rows, parse_expiry
+from validation.noise import noise_floor
 from validation.parity import implied_forward
 from validation.recovery import parameter_recovery
 from validation.report import headline
@@ -119,6 +121,7 @@ def validation_report(symbol):
         "smileDegree": smile,
         "density": implied_density(m, smile["chosenDegree"]),
         "residuals": residual_diagnostics(m, xs),
+        "noise": noise_floor(m, xs, cv),
         "arbitrage": static_arbitrage(rows, m.S, m.T, m.r, m.q),
         "parity": implied_forward(rows, m.S, m.T, m.r, m.q),
         "elapsedMs": round((time.perf_counter() - started) * 1000, 1),
