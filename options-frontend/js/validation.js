@@ -213,6 +213,62 @@ if(typeof window !== 'undefined' && window.Validation) window.Validation.registe
   },
 });
 
+/* ---------- Put-call parity: the market's own forward and dividend yield ---------- */
+if(typeof window !== 'undefined' && window.Validation) (function(){
+  const F = ValidationFormat;
+  let chart = null;
+  window.Validation.register({
+    id:'parity', title:'Put-call parity',
+    render(data, box){
+      const p = data.parity;
+      if(!p){ box.innerHTML = ''; return; }
+      const inr = (v)=> '₹' + Number(v).toLocaleString('en-IN', { maximumFractionDigits:2 });
+      const advice = p.inputConsistent
+        ? `<div class="val-ok">✓ Consistent with the ${F.pct(p.inputDividendYield, 2)} dividend yield in the input strip.</div>`
+        : `<div class="val-warnline">The market implies a carry of <strong>${F.pct(p.impliedDividendYield, 2)}</strong> a year, not the
+             ${F.pct(p.inputDividendYield, 2)} entered — every model will try to "explain" the difference as skew.
+             <button class="run-btn secondary" id="valUseDiv">USE ${F.pct(p.impliedDividendYield, 2)}</button></div>`;
+      box.innerHTML = `<h4>Put-call parity · forward ${inr(p.forward)} from ${p.pairs} strikes</h4>
+        <div class="val-two">
+          <div>${advice}
+            <p>Each strike quoted on both sides implies a forward price: K + e<sup>rT</sup>(call − put). Their median,
+              ${inr(p.forward)}, is the market's own forward (your inputs give ${inr(p.modelForward)}). Strike-to-strike
+              scatter is ${inr(p.dispersionPts)}${p.outliers.length ? `; <strong>${p.outliers.map(k=>k.toLocaleString('en-IN')).join(', ')}</strong>
+              ${p.outliers.length>1?'are':'is'} far off — a stale call or put there` : ', with no outliers'}.</p></div>
+          <div><div class="val-chart-title">Forward implied by each strike</div><div class="val-chart-body"><canvas id="valParity"></canvas></div></div>
+        </div>`;
+      const btn = document.getElementById('valUseDiv');
+      if(btn) btn.addEventListener('click', ()=>{
+        const input = document.getElementById('pDiv');
+        input.value = (p.impliedDividendYield*100).toFixed(2);
+        input.dispatchEvent(new Event('input', { bubbles:true }));
+        input.dispatchEvent(new Event('change', { bubbles:true }));
+        btn.textContent = 'SET — RE-RUN TO APPLY';
+        btn.disabled = true;
+      });
+      if(!window.Chart) return;
+      if(chart) chart.destroy();
+      const pts = p.perStrike.map(r=>({ x:r.strike, y:r.forward }));
+      chart = new Chart(document.getElementById('valParity').getContext('2d'), {
+        type:'scatter',
+        data:{ datasets:[
+          { label:'Per strike', data:pts, pointRadius:3.5,
+            backgroundColor:p.perStrike.map(r=> r.outlier ? '#ff5c5c' : '#eae7dc') },
+          { label:'Median forward', type:'line', data:[{ x:pts[0].x, y:p.forward }, { x:pts[pts.length-1].x, y:p.forward }],
+            borderColor:'#3ddc84', borderWidth:1.5, pointRadius:0 },
+          { label:'From your inputs', type:'line', data:[{ x:pts[0].x, y:p.modelForward }, { x:pts[pts.length-1].x, y:p.modelForward }],
+            borderColor:'#7fd4ff', borderDash:[5,4], borderWidth:1.5, pointRadius:0 },
+        ] },
+        options:{ responsive:true, maintainAspectRatio:false, animation:false,
+          plugins:{ legend:{ labels:{ color:'#9b9c8f', font:{ family:'JetBrains Mono', size:10 }, boxWidth:12 } },
+            tooltip:{ callbacks:{ label:(c)=> `Strike ${c.parsed.x.toLocaleString('en-IN')}: forward ${inr(c.parsed.y)}` } } },
+          scales:{ x:{ ticks:{ color:'#5c5d54', font:{ family:'JetBrains Mono', size:9.5 }, maxRotation:0, callback:(v)=> Number(v).toLocaleString('en-IN') }, grid:{ color:'#1d1e18' } },
+                   y:{ ticks:{ color:'#5c5d54', font:{ family:'JetBrains Mono', size:9.5 }, callback:(v)=> Number(v).toLocaleString('en-IN') }, grid:{ color:'#1d1e18' } } } },
+      });
+    },
+  });
+})();
+
 /* ---------- Out-of-time: parameters fitted to this expiry, tested on the next ---------- */
 if(typeof window !== 'undefined' && window.Validation) window.Validation.register({
   id:'nextExpiry', title:'Next-expiry test',
