@@ -71,3 +71,22 @@ def _bs_delta(m, K, vol, is_call):
     down = black_scholes(m.S - h, K, m.T, m.r, vol, m.q)[key]
     mid = black_scholes(m.S, K, m.T, m.r, vol, m.q)[key]
     return {"price": round(mid, 4), "delta": round((up - down) / (2 * h), 5)}
+
+
+def price_band(m, draws, strike, is_call):
+    """Price of the contract under every bootstrap parameter set: how much the price itself is
+    uncertain because the parameters are. A narrow band means the fit's uncertainty does not
+    matter for this contract even if some parameters wander; a wide one means it does."""
+    K = np.array([float(strike)])
+    flags = np.array([bool(is_call)])
+    out = {}
+    for name in MODEL_NAMES:
+        if not len(draws[name]):
+            continue
+        prices = np.array([model_prices(name, x, m.S, K, m.T, m.r, m.q, flags)[0] for x in draws[name]])
+        low, mid, high = (float(v) for v in np.percentile(prices, [5, 50, 95]))
+        out[name] = {"low": round(low, 2), "median": round(mid, 2), "high": round(high, 2),
+                     "widthPct": round((high - low) / mid, 4) if mid > 0.01 else None}
+    same = np.isclose(m.K, float(strike)) & (m.is_call == bool(is_call))
+    market = float(m.market[np.argmax(same)]) if same.any() else None
+    return {"strike": float(strike), "type": "call" if is_call else "put", "market": market, "models": out}

@@ -124,3 +124,12 @@ def test_contract_under_each_model(client, monkeypatch):
     assert set(c["models"]) == {"blackScholes", "heston", "jumps"} and c["models"]["heston"]["delta"] < 0
     assert client.get(f"/api/validation/NIFTY?expiry={EXPIRY}&strike=24500&type=straddle").status_code == 400
     assert client.get(f"/api/validation/NIFTY?expiry={EXPIRY}&strike=-5").status_code == 400
+
+
+def test_stability_price_band(client, monkeypatch):
+    serve(monkeypatch, {EXPIRY: chain_rows()})
+    body = client.get(f"/api/validation/NIFTY/stability?expiry={EXPIRY}&samples=6&strike=24500&type=call").get_json()
+    band = body["priceBand"]
+    assert band["strike"] == 24500 and band["type"] == "call"
+    assert band["models"]["heston"]["low"] <= band["models"]["heston"]["high"]
+    assert client.get(f"/api/validation/NIFTY/stability?expiry={EXPIRY}&samples=6").get_json()["priceBand"] is None

@@ -2,7 +2,7 @@
 Model validation API: does the calibration describe the market, or memorise it?
 
   GET /api/validation/<symbol>?expiry=DD-Mon-YYYY&rate=&div=&folds=&nextExpiry=DD-Mon-YYYY&strike=&type=
-  GET /api/validation/<symbol>/stability?expiry=DD-Mon-YYYY&rate=&div=&samples=
+  GET /api/validation/<symbol>/stability?expiry=DD-Mon-YYYY&rate=&div=&samples=&strike=&type=
 
 Calibrates Black-Scholes, Heston and Merton to that expiry's live chain, then
 reports for each model the in-sample error, the k-fold out-of-sample error,
@@ -18,7 +18,8 @@ With nextExpiry, the parameters are also
 tested on that (later) expiry's quotes. /stability recalibrates on bootstrap
 resamples of the quotes and reports how far each parameter moves, and runs a
 self-test: can each model recover its own parameters from prices it generated
-plus realistic noise? (Slower, so it is a separate call.) Rate and div are percentages.
+plus realistic noise? With strike/type it turns the parameter uncertainty into
+a price range for that contract. (Slower, so it is a separate call.) Rate and div are percentages.
 """
 
 import time
@@ -29,7 +30,7 @@ from mc_routes import BadInput, _num
 from montecarlo.calibrate import MODEL_NAMES, N_PARAMS, fit_all, params_dict, prepare, select_quotes
 from validation.arbitrage import static_arbitrage
 from validation.bootstrap import DEFAULT_SAMPLES, stability
-from validation.contract import contract_view
+from validation.contract import contract_view, price_band
 from validation.criteria import information_criteria
 from validation.crossval import DEFAULT_FOLDS, cross_validate
 from validation.density import implied_density
@@ -96,18 +97,23 @@ def next_expiry_check(meta, xs):
     return {"expiry": expiry, "days": days, **cross_expiry(xs, test)}
 
 
-def contract_check(m, xs):
-    """The `strike`/`type` contract under each calibrated model, or None when no strike is given."""
+def requested_contract():
+    """(strike, is_call) from `strike`/`type`, or None when no strike is given."""
     if not (request.args.get("strike") or "").strip():
         return None
     kind = request.args.get("type", "call").lower()
     if kind not in ("call", "put"):
         raise ApiError(400, "type must be 'call' or 'put'")
     try:
-        strike = _num("strike", low=0.01, high=1e7)
+        return _num("strike", low=0.01, high=1e7), kind == "call"
     except BadInput as exc:
         raise ApiError(400, str(exc)) from None
-    return contract_view(m, xs, strike, kind == "call")
+
+
+def contract_check(m, xs):
+    """The requested contract under each calibrated model, or None."""
+    contract = requested_contract()
+    return contract_view(m, xs, *contract) if contract else None
 
 
 def int_arg(name, default, low, high):
@@ -151,11 +157,13 @@ def stability_report(symbol):
     samples = int_arg("samples", DEFAULT_SAMPLES, 5, 60)
     meta, m, _rows = request_market(symbol.upper())
     xs = fit_all(m)
-    result, _draws = stability(m, xs, samples)
+    contract = requested_contract()
+    result, draws = stability(m, xs, samples)
     return jsonify({
         **meta,
         "quotes": len(m),
         **result,
         "recovery": parameter_recovery(m, xs),
+        "priceBand": price_band(m, draws, *contract) if contract else None,
         "elapsedMs": round((time.perf_counter() - started) * 1000, 1),
     })
