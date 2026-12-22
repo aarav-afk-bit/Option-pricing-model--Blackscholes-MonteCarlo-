@@ -134,3 +134,13 @@ def test_stability_price_band(client, monkeypatch):
     assert band["strike"] == 24500 and band["type"] == "call"
     assert band["models"]["heston"]["low"] <= band["models"]["heston"]["high"]
     assert client.get(f"/api/validation/NIFTY/stability?expiry={EXPIRY}&samples=6").get_json()["priceBand"] is None
+
+
+def test_replay_of_previous_parameters(client, monkeypatch):
+    serve(monkeypatch, {EXPIRY: chain_rows()})
+    body = client.get(f"/api/validation/NIFTY?expiry={EXPIRY}&prevHeston=0.15,0.7,-0.7&prevBlackScholes=0.14"
+                      "&prevJumps=bad&prevAt=2026-12-05T10:00:00Z").get_json()
+    rp = body["replay"]
+    assert set(rp["models"]) == {"heston", "blackScholes"} and rp["previousAt"].startswith("2026-12-05")
+    assert rp["models"]["heston"]["replayVolPts"] < 0.1          # same market as the parameters
+    assert client.get(f"/api/validation/NIFTY?expiry={EXPIRY}").get_json()["replay"] is None

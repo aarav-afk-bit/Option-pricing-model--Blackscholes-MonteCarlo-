@@ -85,7 +85,25 @@ const ValidationFormat = (function(){
     return { cls:verdict === 'overfits' ? 'bad' : 'warn', text:'overfits — follows the noise' };
   }
 
-  return { NAMES, ORDER, pts, pct, esc, verdictClass, paramsText, modelRows, paramValue, stabilityRows, STATUS_CLASS, nextExpiry, tailSentence, fitReading };
+  /* Fitted parameters -> the query values that replay them later (same order as the server's vectors). */
+  function replayQuery(params){
+    const out = {};
+    const join = (xs)=> xs.every(v=> typeof v === 'number' && isFinite(v)) ? xs.map(v=> +v.toPrecision(8)).join(',') : null;
+    if(params.blackScholes) out.prevBlackScholes = join([params.blackScholes.vol]);
+    if(params.heston) out.prevHeston = join([params.heston.vol0, params.heston.xi, params.heston.rho]);
+    if(params.jumps) out.prevJumps = join([params.jumps.vol, params.jumps.lam, params.jumps.jump_mean, params.jumps.jump_vol]);
+    Object.keys(out).forEach(k=>{ if(out[k] == null) delete out[k]; });
+    return out;
+  }
+
+  function ago(then, now){
+    const mins = Math.max(0, Math.round((now - then) / 60000));
+    if(mins < 60) return `${mins} min ago`;
+    const hours = Math.round(mins / 60);
+    return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`;
+  }
+
+  return { NAMES, ORDER, pts, pct, esc, verdictClass, paramsText, modelRows, paramValue, stabilityRows, STATUS_CLASS, nextExpiry, tailSentence, fitReading, replayQuery, ago };
 })();
 
 if(typeof document !== 'undefined' && document.getElementById('validation')) (function(){
@@ -94,6 +112,25 @@ if(typeof document !== 'undefined' && document.getElementById('validation')) (fu
   const COLORS = { blackScholes:'#7fd4ff', heston:'#ffb020', jumps:'#c792ea' };
   const sections = [];
   let lastData = null, runId = 0, chart = null;
+
+  /* Earlier fits, kept on this device per symbol and expiry, so the next check can replay them.
+     Storage can be unavailable (private mode): then there is simply no history. */
+  const History = (function(){
+    const KEY = 'optionsValidationHistory', MAX_KEYS = 30;
+    const read = ()=>{ try{ return JSON.parse(localStorage.getItem(KEY)) || {}; }catch(e){ return {}; } };
+    return {
+      latest(symbol, expiry){ return read()[`${symbol}|${expiry}`] || null; },
+      save(data){
+        try{
+          const all = read();
+          all[`${data.symbol}|${data.expiry}`] = { at:new Date().toISOString(), spot:data.spot, params:data.params };
+          const keys = Object.keys(all).sort((a, b)=> all[b].at.localeCompare(all[a].at));
+          keys.slice(MAX_KEYS).forEach(k=> delete all[k]);
+          localStorage.setItem(KEY, JSON.stringify(all));
+        }catch(e){ /* storage full or blocked: skip */ }
+      },
+    };
+  })();
 
   function table(rows){
     const head = '<tr><th>Model</th><th>Fitted parameters</th><th title="Error on the quotes used to fit">Fit error</th>' +
@@ -184,6 +221,11 @@ if(typeof document !== 'undefined' && document.getElementById('validation')) (fu
     const qs = new URLSearchParams({ expiry, rate:$('pRate').value || 6.5, div:$('pDiv').value || 0, folds:$('valFolds').value });
     const next = F.nextExpiry(Array.from($('expirySelect').options, o=> o.value), expiry);
     if(next) qs.set('nextExpiry', next);
+    const previous = History.latest(symbol.toUpperCase(), expiry);
+    if(previous){
+      Object.entries(F.replayQuery(previous.params)).forEach(([k, v])=> qs.set(k, v));
+      qs.set('prevAt', previous.at);
+    }
     const strike = parseFloat($('pStrike').value);
     if(strike > 0){
       qs.set('strike', strike);
@@ -196,6 +238,8 @@ if(typeof document !== 'undefined' && document.getElementById('validation')) (fu
     try{
       const data = await apiGet(`/api/validation/${encodeURIComponent(symbol)}?${qs}`);
       if(id !== runId) return;
+      data.previousCheck = previous || null;
+      History.save(data);
       render(data);
       status.textContent = 'Done. Lower unseen-strike error = a model you can trust beyond the quotes it was fitted to.';
       window.dispatchEvent(new CustomEvent('validation:result', { detail:data }));
@@ -217,6 +261,35 @@ if(typeof document !== 'undefined' && document.getElementById('validation')) (fu
   $('valRun').addEventListener('click', run);
   window.Validation = { run, register, last:()=> lastData, F };
 })();
+
+/* ---------- Out-of-time replay: last check's parameters on today's prices ---------- */
+if(typeof window !== 'undefined' && window.Validation) window.Validation.register({
+  id:'replay', title:'Since your last check',
+  render(data, box){
+    const F = ValidationFormat, rp = data.replay, prev = data.previousCheck;
+    if(!rp || !prev){
+      box.innerHTML = `<h4>Since your last check</h4><p>This device now remembers today's fit for ${F.esc(data.symbol)} ${F.esc(data.expiry)}.
+        Run the check again later — tomorrow is ideal — and the old parameters will be tested on the new prices: the most honest
+        out-of-sample test there is, because the future was not available when they were fitted.</p>`;
+      return;
+    }
+    const when = F.ago(Date.parse(prev.at), Date.now());
+    const KEYS = { blackScholes:[['vol','σ']], heston:[['vol0','vol'],['xi','ξ'],['rho','ρ']], jumps:[['vol','σ'],['lam','λ'],['jump_mean','jump'],['jump_vol','spread']] };
+    const rows = F.ORDER.filter(id=> rp.models[id]).map(id=>{
+      const r = rp.models[id];
+      const drift = KEYS[id].filter(([k])=> r.drift[k] != null).map(([k, label])=>
+        `${label} ${F.paramValue(k, r.previous[k])}→${F.paramValue(k, r.previous[k] + r.drift[k])}`).join(' · ');
+      return `<tr class="${rp.bestReplay===id ? 'preferred' : ''}"><td>${F.esc(F.NAMES[id])}${rp.bestReplay===id ? ' <span class="val-star">★</span>' : ''}</td>
+        <td><strong>${F.pts(r.replayVolPts)}</strong></td><td>${F.pts(r.refitVolPts)}</td><td>+${F.pts(Math.max(0, r.penaltyVolPts))}</td>
+        <td class="val-params">${F.esc(drift)}</td></tr>`;
+    }).join('');
+    box.innerHTML = `<h4>Since your last check · parameters from ${F.esc(when)} (spot ${Math.round(prev.spot).toLocaleString('en-IN')} → ${Math.round(data.spot).toLocaleString('en-IN')}) on today's prices</h4>
+      <table class="val-table val-small"><tr><th>Model</th><th title="Error on today's quotes with the old parameters unchanged">Old parameters</th>
+        <th title="Error after refitting today">Refitted</th><th>Penalty</th><th>Parameter drift</th></tr>${rows}</table>
+      <p>The future is the one test a model cannot have been tuned to. Parameters that describe something lasting keep pricing
+        well as the market moves; ones fitted to a moment's noise lose their edge first. ${F.esc(F.NAMES[rp.bestReplay])} held up best.</p>`;
+  },
+});
 
 /* ---------- Underfitting: are a model's misses random or systematic? ---------- */
 if(typeof window !== 'undefined' && window.Validation) window.Validation.register({
