@@ -1,7 +1,7 @@
 """
 Model validation API: does the calibration describe the market, or memorise it?
 
-  GET /api/validation/<symbol>?expiry=DD-Mon-YYYY&rate=&div=&folds=&nextExpiry=DD-Mon-YYYY
+  GET /api/validation/<symbol>?expiry=DD-Mon-YYYY&rate=&div=&folds=&nextExpiry=DD-Mon-YYYY&strike=&type=
   GET /api/validation/<symbol>/stability?expiry=DD-Mon-YYYY&rate=&div=&samples=
 
 Calibrates Black-Scholes, Heston and Merton to that expiry's live chain, then
@@ -12,7 +12,8 @@ leave-one-out cross-validation, static no-arbitrage checks on the quotes, the
 forward / dividend yield implied by put-call parity and the risk-neutral
 distribution implied by the cross-validated smile, plus a runs test on each
 model's misses (systematic misses = underfitting) and each model's error
-against the bid-ask noise floor.
+against the bid-ask noise floor. With strike (and type=call|put) it also prices
+that contract under every calibrated model, with smile-consistent Greeks.
 With nextExpiry, the parameters are also
 tested on that (later) expiry's quotes. /stability recalibrates on bootstrap
 resamples of the quotes and reports how far each parameter moves, and runs a
@@ -28,6 +29,7 @@ from mc_routes import BadInput, _num
 from montecarlo.calibrate import MODEL_NAMES, N_PARAMS, fit_all, params_dict, prepare, select_quotes
 from validation.arbitrage import static_arbitrage
 from validation.bootstrap import DEFAULT_SAMPLES, stability
+from validation.contract import contract_view
 from validation.criteria import information_criteria
 from validation.crossval import DEFAULT_FOLDS, cross_validate
 from validation.density import implied_density
@@ -94,6 +96,20 @@ def next_expiry_check(meta, xs):
     return {"expiry": expiry, "days": days, **cross_expiry(xs, test)}
 
 
+def contract_check(m, xs):
+    """The `strike`/`type` contract under each calibrated model, or None when no strike is given."""
+    if not (request.args.get("strike") or "").strip():
+        return None
+    kind = request.args.get("type", "call").lower()
+    if kind not in ("call", "put"):
+        raise ApiError(400, "type must be 'call' or 'put'")
+    try:
+        strike = _num("strike", low=0.01, high=1e7)
+    except BadInput as exc:
+        raise ApiError(400, str(exc)) from None
+    return contract_view(m, xs, strike, kind == "call")
+
+
 def int_arg(name, default, low, high):
     try:
         return int(_num(name, default, low=low, high=high))
@@ -122,6 +138,7 @@ def validation_report(symbol):
         "density": implied_density(m, smile["chosenDegree"]),
         "residuals": residual_diagnostics(m, xs),
         "noise": noise_floor(m, xs, cv),
+        "contract": contract_check(m, xs),
         "arbitrage": static_arbitrage(rows, m.S, m.T, m.r, m.q),
         "parity": implied_forward(rows, m.S, m.T, m.r, m.q),
         "elapsedMs": round((time.perf_counter() - started) * 1000, 1),

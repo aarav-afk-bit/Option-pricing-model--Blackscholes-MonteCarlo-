@@ -114,3 +114,13 @@ def test_next_expiry_check(client, monkeypatch):
     cx = client.get(f"/api/validation/NIFTY?expiry={EXPIRY}&nextExpiry={empty}").get_json()["crossExpiry"]
     assert "at least 5" in cx["error"]
     assert client.get(f"/api/validation/NIFTY?expiry={EXPIRY}").get_json()["crossExpiry"] is None
+
+
+def test_contract_under_each_model(client, monkeypatch):
+    serve(monkeypatch, {EXPIRY: chain_rows()})
+    body = client.get(f"/api/validation/NIFTY?expiry={EXPIRY}&strike=24500&type=put").get_json()
+    c = body["contract"]
+    assert c["strike"] == 24500 and c["type"] == "put"
+    assert set(c["models"]) == {"blackScholes", "heston", "jumps"} and c["models"]["heston"]["delta"] < 0
+    assert client.get(f"/api/validation/NIFTY?expiry={EXPIRY}&strike=24500&type=straddle").status_code == 400
+    assert client.get(f"/api/validation/NIFTY?expiry={EXPIRY}&strike=-5").status_code == 400
