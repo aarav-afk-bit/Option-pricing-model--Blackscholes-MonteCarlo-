@@ -56,6 +56,7 @@ def test_report_cross_validates_every_model(client, monkeypatch):
     assert "Heston" in body["headline"] and body["elapsedMs"] > 0
     assert body["smileDegree"]["chosenDegree"] >= 2
     assert body["arbitrage"]["clean"]
+    assert body["reliability"]["grade"] in "ABCD" and 0 <= body["reliability"]["score"] <= 100
 
 
 def test_folds_setting(client, monkeypatch):
