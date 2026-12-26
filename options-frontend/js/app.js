@@ -844,7 +844,29 @@ function chartPlugins({ title, label, markers=[], legend }={}){
   };
 }
 
+/* Chart.js comes from a CDN. If it is blocked or offline, skip the charts and
+   say so once, so the chain, prices and Greeks still load instead of the whole
+   analysis stopping on "Chart is not defined". */
+let chartsMissingShown = false;
+function chartsAvailable(){
+  if(window.Chart) return true;
+  if(!chartsMissingShown){
+    chartsMissingShown = true;
+    const grid = document.querySelector('.charts-grid');
+    if(grid){
+      const note = document.createElement('div');
+      note.className = 'charts-missing';
+      note.setAttribute('role', 'status');
+      note.style.cssText = 'margin:0 0 12px; padding:10px 13px; border:1px solid var(--amber-dim); border-radius:8px; color:var(--amber); font-size:11.5px; background:var(--panel2);';
+      note.textContent = 'Charts are unavailable: the charting library could not be downloaded (offline, or blocked by a network filter or ad blocker). Every price, Greek and table above still works; reload the page to try the charts again.';
+      grid.parentNode.insertBefore(note, grid);
+    }
+  }
+  return false;
+}
+
 function makeLineChart(ctxId, labels, datasets, extraOpts={}){
+  if(!chartsAvailable()) return;
   if(charts[ctxId]) charts[ctxId].destroy();
   const ctx = document.getElementById(ctxId).getContext('2d');
   charts[ctxId] = new Chart(ctx, { type:'line', data:{ labels, datasets }, options: baseChartOptions(extraOpts) });
@@ -952,6 +974,7 @@ function renderCharts(p, T, isCall){
     return itm ? 'rgba(61,220,132,0.55)' : 'rgba(255,176,32,0.3)';
   });
   const pct = (v)=> (v/samples.length*100).toFixed(1)+'% of paths';
+  if(!chartsAvailable()) return;
   if(charts['chartMC']) charts['chartMC'].destroy();
   charts['chartMC'] = new Chart(document.getElementById('chartMC').getContext('2d'), {
     type:'bar',
@@ -1001,6 +1024,7 @@ function renderSmile(expiry){
     : 'no IV data';
   tag.title = 'Skew = IV of the ~5% OTM put minus IV of the ~5% OTM call';
 
+  if(!chartsAvailable()) return;
   if(charts['chartSmile']) charts['chartSmile'].destroy();
   const tick = { color:'#5c5d54', font:{family:'JetBrains Mono', size:9.5} };
   charts['chartSmile'] = new Chart(document.getElementById('chartSmile').getContext('2d'), {
