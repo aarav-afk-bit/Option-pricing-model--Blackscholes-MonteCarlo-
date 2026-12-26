@@ -98,7 +98,7 @@ fails or every 4 minutes.
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/health` | Liveness check |
+| GET | `/api/health?deep=1` | Liveness check; with `deep=1` also whether NSE can be reached from this server (`nse.reachable`, `latencyMs`, `error`; probed at most once a minute) |
 | GET | `/api/symbols` | Static reference list (sector, lot size) for the search box |
 | GET | `/api/option-chain/<symbol>?expiry=` | Live chain: spot, all expiries, and CE/PE LTP/IV/OI for one expiry (nearest if omitted) |
 | GET | `/api/analyze/<symbol>?strike=&expiry=&type=call\|put&r=&q=&sigma=` | Black-Scholes, Greeks, CRR, Monte Carlo, implied vol and the buy/sell suggestion for one live contract. `r` is a decimal (`0.065`); `q` and `sigma` are percentages (`1.5`, `18`) |

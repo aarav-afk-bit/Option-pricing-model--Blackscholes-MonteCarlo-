@@ -20,6 +20,7 @@ import json
 import logging
 import math
 import os
+import time
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -31,7 +32,7 @@ import config
 from liquidity import liquidity_summary
 from mc_routes import mc_api
 from analytics_routes import analytics_api
-from nse_client import nse_client, INDEX_SYMBOLS
+from nse_client import NSE_BASE, nse_client, INDEX_SYMBOLS
 from pricing import (
     black_scholes,
     greeks,
@@ -138,9 +139,40 @@ def _find_leg(records, expiry, strike, option_type):
 # Routes
 # ------------------------------------------------------------------
 
+NSE_CHECK_SECONDS = 60          # deep health checks reuse one NSE probe for this long
+_nse_check = {"at": 0.0, "result": None}
+
+
+def nse_status():
+    """
+    Can this server reach NSE right now? Asks for NIFTY's expiry list (a small request) at most
+    once a minute. NSE blocks or rate-limits cloud servers from time to time, which looks exactly
+    like "the app is broken" from the browser; this tells the two apart.
+    """
+    now = time.monotonic()
+    if _nse_check["result"] is not None and now - _nse_check["at"] < NSE_CHECK_SECONDS:
+        return _nse_check["result"]
+    started = time.perf_counter()
+    try:
+        # Straight to NSE, past the client's response cache: the question is whether NSE answers now.
+        info = nse_client._get_json(f"{NSE_BASE}/api/option-chain-contract-info", params={"symbol": "NIFTY"}, retries=0)
+        expiries = (info or {}).get("expiryDates") or []
+        result = {"reachable": bool(expiries), "latencyMs": round((time.perf_counter() - started) * 1000),
+                  "error": None if expiries else "NSE answered but listed no NIFTY expiries"}
+    except RuntimeError as exc:
+        result = {"reachable": False, "latencyMs": round((time.perf_counter() - started) * 1000), "error": str(exc)}
+    result["checkedAt"] = datetime.now(timezone.utc).isoformat()
+    _nse_check.update(at=now, result=result)
+    return result
+
+
 @app.route("/api/health")
 def health():
-    return jsonify({"status": "ok", "time": datetime.now(timezone.utc).isoformat()})
+    """Liveness; with ?deep=1 also whether NSE can be reached from this server."""
+    body = {"status": "ok", "time": datetime.now(timezone.utc).isoformat()}
+    if request.args.get("deep") in ("1", "true"):
+        body["nse"] = nse_status()
+    return jsonify(body)
 
 
 @app.route("/api/symbols")
