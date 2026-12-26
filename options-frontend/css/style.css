@@ -248,6 +248,8 @@ table.chain td.strike{ text-align:center; color:var(--amber); font-weight:700; b
 table.chain td.itm-call{ background:rgba(61,220,132,0.06); }
 table.chain td.itm-put{ background:rgba(255,92,92,0.06); }
 table.chain td.ltp{ color:var(--text); font-weight:600; }
+table.chain td.delta-mark{ color:var(--amber); font-weight:700; box-shadow:inset 0 0 0 1px var(--amber-dim); }
+.chain-head-right{ display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
 table.chain td.up{ color:var(--green); }
 table.chain td.down{ color:var(--red); }
 table.chain tr.atm td{ border-top:1px solid var(--amber-dim); border-bottom:1px solid var(--amber-dim); }
