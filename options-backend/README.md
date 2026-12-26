@@ -106,6 +106,12 @@ fails or every 4 minutes.
 `expiry` must be passed exactly as returned by `/api/option-chain` (NSE's own
 `DD-Mon-YYYY` format, e.g. `28-Aug-2025`).
 
+Symbols must be 1–20 letters, digits or `& _ -` (e.g. `NIFTY`, `M&M`,
+`BAJAJ-AUTO`); anything else gets a 400 before NSE is called. API responses
+are sent with `Cache-Control: no-store` (live prices must never come from a
+cache) except `/api/symbols`, plus `nosniff`, `no-referrer` and no-framing
+headers (`security.py`).
+
 ### Example
 
 ```bash
