@@ -1,0 +1,14 @@
+/* ---------- Keyboard shortcuts overlay ---------- */
+.kbd-overlay{ position:fixed; inset:0; background:rgba(9,9,10,0.72); display:none; align-items:center; justify-content:center; z-index:1000; padding:16px; }
+.kbd-overlay.open{ display:flex; }
+.kbd-box{ background:var(--panel); border:1px solid var(--amber-dim); border-radius:10px; padding:14px 16px; max-width:440px; width:100%; }
+.kbd-head{ display:flex; justify-content:space-between; align-items:center; font-family:var(--mono); font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--amber); margin-bottom:10px; }
+.kbd-close{ background:none; border:none; color:var(--text-dim); font-size:18px; cursor:pointer; }
+.kbd-box table{ width:100%; border-collapse:collapse; font-size:12px; }
+.kbd-box td{ padding:4px 6px; color:var(--text-dim); border-bottom:1px solid var(--border-soft); }
+.kbd-box td:first-child{ white-space:nowrap; width:1%; }
+kbd{ display:inline-block; min-width:20px; text-align:center; font-family:var(--mono); font-size:11px; color:var(--text); background:var(--panel2); border:1px solid var(--border); border-bottom-width:2px; border-radius:4px; padding:1px 5px; }
+.kbd-foot{ margin-top:8px; font-size:10.5px; color:var(--text-faint); }
+.kbd-hint{ position:fixed; right:14px; bottom:14px; width:28px; height:28px; border-radius:50%; border:1px solid var(--border); background:var(--panel2); color:var(--text-dim); font-family:var(--mono); cursor:pointer; z-index:50; opacity:0.7; }
+.kbd-hint:hover{ opacity:1; color:var(--amber); border-color:var(--amber-dim); }
+@media print{ .kbd-hint, .kbd-overlay{ display:none !important; } }
