@@ -414,7 +414,17 @@
           <button class="run-btn secondary strat-add" id="stratAdd">+ ADD LEG</button>
           <div id="stratResults"></div>
         </div>
-        <div class="strat-chart"><canvas id="stratChart"></canvas></div>
+        <div class="strat-right">
+          <div class="strat-chart-bar">
+            <div class="strat-mode" id="stratMode" role="group" aria-label="Chart">
+              <button data-mode="pnl" class="active" title="Profit or loss across prices">P&amp;L</button>
+              <button data-mode="greeks" title="How delta, gamma and theta change across prices">Greeks</button>
+            </div>
+            <label class="strat-day" title="Value the position on a later day: how time decay changes it before expiry">Value
+              <input type="range" id="stratDay" min="0" max="0" value="0" step="1"> <span id="stratDayLabel">today</span></label>
+          </div>
+          <div class="strat-chart"><canvas id="stratChart"></canvas></div>
+        </div>
       </div>
       <script src="js/strategy.js" defer></script>
     </section>
