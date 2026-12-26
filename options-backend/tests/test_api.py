@@ -49,6 +49,7 @@ def client(monkeypatch):
 
     monkeypatch.setattr(nse_client.NSEClient, "_get_json", fake_get_json)
     nse_client.nse_client._cache.clear()
+    nse_client.nse_client._last_good.clear()      # no stale fallback carried over from other tests
     test_client = app.test_client()
     test_client.nse_calls = calls
     return test_client
@@ -127,6 +128,26 @@ def test_nse_failure_returns_502(client, monkeypatch):
     resp = client.get("/api/option-chain/NIFTY")
     assert resp.status_code == 502
     assert "error" in resp.get_json()
+
+
+def test_nse_failure_after_a_success_serves_the_last_chain_marked_stale(client, monkeypatch):
+    assert client.get("/api/option-chain/NIFTY").get_json()["staleSeconds"] is None
+    nse_client.nse_client._cache.clear()          # as if the 5-second cache had expired
+
+    def boom(self, url, params=None, retries=2):
+        raise RuntimeError("blocked")
+    monkeypatch.setattr(nse_client.NSEClient, "_get_json", boom)
+    resp = client.get("/api/option-chain/NIFTY")
+    body = resp.get_json()
+    assert resp.status_code == 200 and body["spot"] == SPOT
+    assert body["staleSeconds"] is not None and resp.headers["X-Data-Stale"] == str(body["staleSeconds"])
+    # The flag is per request: a later live answer is not marked.
+    monkeypatch.undo()
+    monkeypatch.setattr(nse_client.NSEClient, "_get_json", lambda self, url, params=None, retries=2:
+                        {"expiryDates": EXPIRIES} if url.endswith("contract-info") else _v3_chain(params["expiry"]))
+    nse_client.nse_client._cache.clear()
+    live = client.get("/api/option-chain/NIFTY")
+    assert live.get_json()["staleSeconds"] is None and "X-Data-Stale" not in live.headers
 
 
 def test_creating_client_does_not_touch_the_network(monkeypatch):

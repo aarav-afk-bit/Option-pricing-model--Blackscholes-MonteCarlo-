@@ -34,6 +34,8 @@ import time
 
 import requests
 
+import config
+
 NSE_BASE = "https://www.nseindia.com"
 
 HEADERS = {
@@ -57,7 +59,7 @@ log = logging.getLogger(__name__)
 
 
 class NSEClient:
-    def __init__(self, cache_ttl_seconds=5, session_ttl_seconds=240, max_cache_entries=256):
+    def __init__(self, cache_ttl_seconds=5, session_ttl_seconds=240, max_cache_entries=256, stale_ttl_seconds=None):
         self.session = requests.Session()
         self.session.headers.update(HEADERS)
         self._lock = threading.Lock()
@@ -66,6 +68,11 @@ class NSEClient:
         self.max_cache_entries = max_cache_entries
         self.cache_ttl = cache_ttl_seconds
         self.session_ttl = session_ttl_seconds
+        # Last good answer per key, kept longer than the cache: when NSE fails (it rate-limits and
+        # blocks cloud IPs now and then) it stands in, flagged as stale, instead of an error page.
+        self._last_good = {}
+        self.stale_ttl = config.STALE_DATA_MAX_AGE if stale_ttl_seconds is None else stale_ttl_seconds
+        self._local = threading.local()   # age of any stale answer used by the current request
         # No network here: the cookie handshake happens lazily on the first
         # data request (_last_refresh=0 marks the session as stale), so
         # importing the app — gunicorn boot, tests — never waits on NSE.
@@ -117,13 +124,27 @@ class NSEClient:
         would grow for as long as the server runs. Expired entries are dropped
         on each write, and the least recently used ones go once the cache is
         over `max_cache_entries`.
+
+        If `fetch()` fails, the last good value for `key` is returned instead,
+        provided it is under `stale_ttl` seconds old; its age is recorded for
+        stale_age(). Otherwise the error propagates.
         """
         with self._lock:
             cached = self._cache.pop(key, None)
             if cached and time.time() - cached[0] < self.cache_ttl:
                 self._cache[key] = cached  # re-insert: now the most recently used
                 return cached[1]
-        data = fetch()
+        try:
+            data = fetch()
+        except RuntimeError:
+            with self._lock:
+                good = self._last_good.get(key)
+            age = time.time() - good[0] if good else None
+            if good is None or age >= self.stale_ttl:
+                raise
+            log.warning("NSE unavailable: serving %s from %.0f s ago", key, age)
+            self._local.stale_age = max(getattr(self._local, "stale_age", None) or 0.0, age)
+            return good[1]
         with self._lock:
             now = time.time()
             self._cache[key] = (now, data)
@@ -131,7 +152,23 @@ class NSEClient:
                 del self._cache[stale]
             while len(self._cache) > self.max_cache_entries:
                 del self._cache[next(iter(self._cache))]
+            if self.stale_ttl > 0:
+                self._last_good.pop(key, None)
+                self._last_good[key] = (now, data)
+                for old in [k for k, (stored_at, _) in self._last_good.items() if now - stored_at >= self.stale_ttl]:
+                    del self._last_good[old]
+                while len(self._last_good) > self.max_cache_entries:
+                    del self._last_good[next(iter(self._last_good))]
         return data
+
+    def begin_request(self):
+        """Forget stale answers served earlier on this thread (call before a request's NSE calls)."""
+        self._local.stale_age = None
+
+    def stale_age(self):
+        """Seconds old of the oldest stale answer served since begin_request(), or None if all were live."""
+        age = getattr(self._local, "stale_age", None)
+        return round(age) if age is not None else None
 
     def get_expiries(self, symbol):
         """Live expiry dates (NSE 'DD-Mon-YYYY' strings, nearest first)."""
