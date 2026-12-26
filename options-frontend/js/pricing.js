@@ -162,6 +162,20 @@ function probAbove(S,level,T,r,sigma,q){
   return normCDF(d2);
 }
 
+/* Risk-neutral probability that the price touches `level` at any time before T (not just at
+   expiry): the first-passage probability of a drifting Brownian motion in log price, exact for
+   Black-Scholes dynamics. Already at or beyond the level = 1. */
+function probTouch(S,level,T,r,sigma,q){
+  if(!(level > 0) || !(T > 0) || !(sigma > 0)) return NaN;
+  if(level === S) return 1;
+  const nu = r - q - 0.5*sigma*sigma, b = Math.log(level/S), sd = sigma*Math.sqrt(T);
+  const reflect = Math.exp(2*nu*b/(sigma*sigma));
+  const p = b > 0
+    ? normCDF((-b + nu*T)/sd) + reflect*normCDF((-b - nu*T)/sd)
+    : normCDF((b - nu*T)/sd) + reflect*normCDF((b + nu*T)/sd);
+  return Math.min(Math.max(p, 0), 1);
+}
+
 /* Probability read-outs for a long option bought at `premium`. */
 function probabilityMetrics(S,K,T,r,sigma,q,type,premium){
   const isCall = type==='call';
@@ -173,8 +187,8 @@ function probabilityMetrics(S,K,T,r,sigma,q,type,premium){
   return {
     pITM,
     pProfit: isCall ? pAboveBE : (breakeven>0 ? 1-pAboveBE : 0),
-    // Reflection-principle approximation: P(touch) ~ 2 x P(finish beyond K), capped at 1.
-    pTouch: (isCall ? S>=K : S<=K) ? 1 : Math.min(1, 2*pITM),
+    // Exact first-passage probability (the old "2 x P(ITM)" rule ignored the drift).
+    pTouch: (isCall ? S>=K : S<=K) ? 1 : probTouch(S,K,T,r,sigma,q),
     breakeven,
     breakevenMovePct: (breakeven-S)/S,
     expectedMove: S*sdMove,
