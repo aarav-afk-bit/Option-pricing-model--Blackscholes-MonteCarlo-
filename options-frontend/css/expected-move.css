@@ -1,0 +1,13 @@
+/* ---------- Expected move ---------- */
+.move-card{ margin-bottom:12px; }
+.move-empty{ text-align:center; color:var(--text-faint); font-size:11.5px; padding:16px 14px; }
+.move-head{ margin:12px 13px 0; padding:9px 12px; border-left:3px solid var(--amber); background:var(--panel2); font-size:12px; line-height:1.6; color:var(--text); }
+.move-head strong{ color:var(--amber); font-weight:600; }
+.move-wrap{ overflow-x:auto; padding:10px 13px 0; }
+.move-table{ width:100%; border-collapse:collapse; font-family:var(--mono); font-size:10.5px; }
+.move-table th{ text-align:right; font-weight:600; font-size:9.5px; color:var(--text-faint); padding:4px 6px; border-bottom:1px solid var(--border); white-space:nowrap; cursor:help; }
+.move-table td{ text-align:right; padding:5px 6px; border-bottom:1px solid var(--border-soft); color:var(--text-dim); white-space:nowrap; }
+.move-table th:first-child, .move-table td:first-child{ text-align:left; }
+.move-table tr.sel td{ color:var(--text); background:rgba(255,176,32,0.07); }
+.move-table tr.event td:last-child{ color:var(--amber); font-weight:600; }
+.move-note{ padding:10px 13px 12px; font-size:11px; line-height:1.6; color:var(--text-dim); }
