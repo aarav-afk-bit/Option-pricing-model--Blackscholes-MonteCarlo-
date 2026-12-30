@@ -68,7 +68,8 @@ status line, so `app.js` needs no changes to support it.
 The dashboard is a Progressive Web App: on a phone, use the browser's
 **Add to Home Screen** (Chrome: ⋮ → *Install app*; Safari: Share → *Add to Home
 Screen*) and it opens full-screen with its own icon. `sw.js` caches the app's
-own files so it opens quickly on a slow connection; live prices always come
-from the backend and are never cached. New deploys appear on the next load
-(pages are fetched network-first). If you change `js/config.js`, the new
-backend URL takes effect from the second load after deploying.
+own files for offline use; live prices always come from the backend and are
+never cached. The app's own page, scripts and styles are fetched network-first,
+so a new deploy (including a changed `js/config.js`) is used on the very next
+load and the page never mixes new and old scripts; only the versioned
+third-party files (Chart.js, fonts) are served straight from the cache.

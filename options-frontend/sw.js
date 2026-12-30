@@ -1,19 +1,22 @@
 /* Service worker: makes the dashboard installable and quick to open on a
    slow connection by caching the app's own files. Live market data always
    comes from the backend and is never cached here (it's on another origin).
-
-   - Page loads: network first, so a new deploy shows up immediately; the
-     cached copy is only used when offline.
-   - Other files (CSS, JS, icons, Chart.js, fonts): served from the cache
-     at once and refreshed in the background (stale-while-revalidate).
+   - The app's own files (the page, its scripts and styles): network first,
+     so a new deploy is used as soon as it is live and the page never runs
+     with a mix of new and old scripts; the cached copy is only used offline.
+   - Third-party files (Chart.js, fonts): their URLs are versioned, so they
+     are served from the cache at once and refreshed in the background
+     (stale-while-revalidate).
    Bump CACHE when this file's strategy changes; old caches are deleted. */
-const CACHE = 'options-terminal-v1';
+const CACHE = 'options-terminal-v2';
 const CORE = [
   './', 'index.html', 'manifest.webmanifest',
-  'css/style.css', 'css/mc-lab.css',
+  'css/style.css', 'css/mc-lab.css', 'css/scanner.css', 'css/strategy.css', 'css/watchlist.css', 'css/print.css',
   'js/config.js', 'js/pricing.js', 'js/api.js', 'js/mc-lab.js', 'js/app.js', 'js/glossary.js', 'js/pwa.js',
+  'js/export.js', 'js/permalink.js', 'js/term-structure.js', 'js/scanner.js', 'js/strategy.js', 'js/watchlist.js', 'js/print.js',
   'data/nse_companies.json', 'icons/icon-192.png', 'icons/favicon.png',
 ];
+
 // Third-party files the page needs to render (cached when first fetched).
 const CACHEABLE_HOSTS = ['cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
@@ -37,7 +40,10 @@ async function networkFirst(request){
     if(response.ok) cache.put(request, response.clone());
     return response;
   }catch(err){
-    return (await cache.match(request)) || (await cache.match('index.html')) || Response.error();
+    const cached = await cache.match(request);
+    if(cached) return cached;
+    // Offline and never cached: fall back to the app shell for a page, otherwise fail cleanly.
+    return (request.mode === 'navigate' && await cache.match('index.html')) || Response.error();
   }
 }
 
@@ -58,6 +64,8 @@ self.addEventListener('fetch', (event)=>{
   const url = new URL(request.url);
   const sameOrigin = url.origin === self.location.origin;
   if(!sameOrigin && !CACHEABLE_HOSTS.includes(url.hostname)) return;   // the API and anything else: untouched
-  if(request.mode === 'navigate') event.respondWith(networkFirst(request));
+  // Same-origin = this app's own code: always the deployed version when online. Serving a cached
+  // script first would run last deploy's app.js inside this deploy's page until the next reload.
+  if(sameOrigin) event.respondWith(networkFirst(request));
   else event.respondWith(staleWhileRevalidate(request, event));
 });
